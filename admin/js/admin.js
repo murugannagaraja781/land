@@ -25,9 +25,17 @@ const AppState = {
 
 // Initialize app when DOM is loaded
 document.addEventListener('DOMContentLoaded', () => {
-  initAuthCheck();
   setupEventListeners();
-  setupLandCalculator();
+  try {
+    initAuthCheck();
+  } catch (err) {
+    console.error('initAuthCheck error:', err);
+  }
+  try {
+    setupLandCalculator();
+  } catch (err) {
+    console.error('setupLandCalculator error:', err);
+  }
 
   if (AppState.token) {
     initRealtimeAdminStream();
@@ -539,7 +547,9 @@ function openEditPropertyModal(id) {
   if (document.getElementById('propIsPremium')) {
     document.getElementById('propIsPremium').checked = !!p.isPremium;
   }
-  document.getElementById('propBankLoan').checked = !!p.isBankLoanAvailable;
+  if (document.getElementById('propBankLoan')) {
+    document.getElementById('propBankLoan').checked = !!p.isBankLoanAvailable;
+  }
   document.getElementById('propPriceNegotiable').checked = p.isPriceNegotiable !== false;
 
   adminUploadedImages = Array.isArray(p.imageUrls) && p.imageUrls.length > 0
@@ -1528,7 +1538,6 @@ function openPropertyInspectModal(id) {
           <div><span style="color:var(--text-muted); font-size:11px;">🚿 கழிப்பறைகள்:</span> <b style="color:#fff; font-size:12.5px;">${p.bathrooms || '-'}</b></div>
           <div><span style="color:var(--text-muted); font-size:11px;">🏢 தளம் (Floor):</span> <b style="color:#fff; font-size:12.5px;">${escapeHtml(p.floor || 'Ground Floor')}</b></div>
           <div><span style="color:var(--text-muted); font-size:11px;">🛋️ பர்னிஷிங் நிலை:</span> <b style="color:#fff; font-size:12.5px;">${escapeHtml(p.furnishingStatus || 'Unfurnished')}</b></div>
-          <div><span style="color:var(--text-muted); font-size:11px;">🛗 லிப்ட் வசதி:</span> <b style="color:#fff; font-size:12.5px;">${p.hasLift ? '✓ உள்ளது' : '✕ இல்லை'}</b></div>
           <div><span style="color:var(--text-muted); font-size:11px;">🧹 மாதாந்திர பராமரிப்பு:</span> <b style="color:#fff; font-size:12.5px;">${p.maintenanceMonthly ? '₹' + p.maintenanceMonthly : 'இல்லை'}</b></div>
         </div>
       </div>
@@ -1554,7 +1563,6 @@ function openPropertyInspectModal(id) {
       <div style="background:rgba(168,85,247,0.06); border:1px solid rgba(168,85,247,0.25); border-radius:10px; padding:14px; margin-bottom:16px;">
         <div style="font-size:12.5px; font-weight:700; color:#c084fc; margin-bottom:10px;">🔑 வாடகை / குத்தகை விவரங்கள்:</div>
         <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:10px;">
-          <div><span style="color:var(--text-muted); font-size:11px;">💵 முன்பணம் (Advance):</span> <b style="color:#38bdf8; font-size:13px;">${p.advanceAmount ? '₹' + Number(p.advanceAmount).toLocaleString('en-IN') : 'பேசித் தீர்மானிக்கலாம்'}</b></div>
           <div><span style="color:var(--text-muted); font-size:11px;">📑 ஒப்பந்த வகை:</span> <b style="color:#fff; font-size:12.5px;">${p.isLease ? 'குத்தகை (Lease)' : 'மாத வாடகை (Monthly Rent)'}</b></div>
           <div><span style="color:var(--text-muted); font-size:11px;">🏷️ வாடகை உள்வகை:</span> <b style="color:#fff; font-size:12.5px;">${escapeHtml(p.rentalSubType || 'குடும்பம் / வணிகம்')}</b></div>
         </div>
@@ -1653,10 +1661,6 @@ function openPropertyInspectModal(id) {
       <div>
         <div style="font-size:11px; color:var(--text-muted);">திசை (Facing)</div>
         <div style="font-size:13px; font-weight:600; color:#fff;">🧭 ${escapeHtml(p.facing || 'East')}</div>
-      </div>
-      <div>
-        <div style="font-size:11px; color:var(--text-muted);">வங்கி கடன் வசதி (Bank Loan)</div>
-        <div style="font-size:13px; font-weight:600; color:#fff;">${p.isBankLoanAvailable ? '✓ வங்கி கடன் கிடைக்கும்' : '✕ வங்கி கடன் இல்லை'}</div>
       </div>
       <div>
         <div style="font-size:11px; color:var(--text-muted);">விலை பேசித் தீர்மானிக்கலாமா?</div>
@@ -2355,6 +2359,8 @@ function switchTab(tabId) {
   if (targetPanel) {
     targetPanel.classList.add('active');
   }
+  const sidebar = document.querySelector('.sidebar');
+  if (sidebar) sidebar.classList.remove('open');
 
   if (tabId === 'properties' || tabId === 'overview') {
     renderPropertiesTable();

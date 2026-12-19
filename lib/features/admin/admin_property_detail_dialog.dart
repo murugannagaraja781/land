@@ -599,7 +599,6 @@ class _AdminPropertyDetailDialogState extends State<AdminPropertyDetailDialog> {
     if (p.posterType != null && p.posterType!.isNotEmpty) {
       specs.add({'title': 'வகை', 'value': p.posterType!});
     }
-    specs.add({'title': 'வங்கி கடன்', 'value': p.isBankLoanAvailable ? 'உண்டு' : 'இல்லை'});
 
     return Wrap(
       spacing: 8,

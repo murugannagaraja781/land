@@ -35,18 +35,39 @@ class ChatRepository {
           final user = _storage.getUserProfile();
           final conv = getConversationById(conversationId);
           if (conv != null) {
+            final cleanUserPhone = user.phone.replaceAll(RegExp(r'[^0-9]'), '');
+            final userSuffix = cleanUserPhone.length >= 10
+                ? cleanUserPhone.substring(cleanUserPhone.length - 10)
+                : cleanUserPhone;
+            final userEmail = user.email.trim().toLowerCase();
+
             for (final m in data['messages']) {
-              final sPhone = m['sender_phone'] ?? '';
-              final isMe = sPhone == user.phone;
-              final msgId = m['id'] ?? 'msg_${DateTime.now().millisecondsSinceEpoch}';
-              final exists = conv.messages.any((existing) => existing.id == msgId);
+              final rawSender = (m['sender_phone'] ?? '').toString().trim();
+              final cleanSenderPhone = rawSender.replaceAll(RegExp(r'[^0-9]'), '');
+              final senderSuffix = cleanSenderPhone.length >= 10
+                  ? cleanSenderPhone.substring(cleanSenderPhone.length - 10)
+                  : cleanSenderPhone;
+              final senderEmail = (m['sender_email'] ?? rawSender).toString().trim().toLowerCase();
+
+              final isMe = (userSuffix.isNotEmpty && senderSuffix.isNotEmpty && userSuffix == senderSuffix) ||
+                           (userEmail.isNotEmpty && senderEmail.isNotEmpty && userEmail == senderEmail);
+
+              final msgId = (m['id'] ?? 'msg_${DateTime.now().millisecondsSinceEpoch}').toString();
+              final msgText = (m['message'] ?? '').toString();
+              final msgTime = DateTime.tryParse(m['created_at'] ?? '') ?? DateTime.now();
+
+              final exists = conv.messages.any((existing) =>
+                  existing.id == msgId ||
+                  (existing.text == msgText &&
+                      existing.isFromUser == isMe &&
+                      existing.timestamp.difference(msgTime).inSeconds.abs() < 30));
               if (!exists) {
                 final newMsg = ChatMessage(
                   id: msgId,
                   conversationId: conversationId,
-                  text: m['message'] ?? '',
+                  text: msgText,
                   isFromUser: isMe,
-                  timestamp: DateTime.tryParse(m['created_at'] ?? '') ?? DateTime.now(),
+                  timestamp: msgTime,
                 );
                 await _storage.addMessageToConversation(conversationId, newMsg);
               }
@@ -75,12 +96,19 @@ class ChatRepository {
             final convId = c['id'] ?? '';
             if (convId.isEmpty) continue;
 
-            final sPhone = (c['seller_phone'] ?? '').toString().replaceAll(RegExp(r'[^0-9]'), '');
-            final sEmail = (c['seller_email'] ?? '').toString().trim().toLowerCase();
-            final isSeller = (cleanP.isNotEmpty && cleanP == sPhone) || (cleanEmail.isNotEmpty && cleanEmail == sEmail);
+            final rawSeller = (c['seller_phone'] ?? '').toString().trim();
+            final rawBuyer = (c['buyer_phone'] ?? '').toString().trim();
+            final sPhone = rawSeller.replaceAll(RegExp(r'[^0-9]'), '');
+            final sEmail = (c['seller_email'] ?? (rawSeller.contains('@') ? rawSeller : '')).toString().trim().toLowerCase();
+            final bEmail = (c['buyer_email'] ?? (rawBuyer.contains('@') ? rawBuyer : '')).toString().trim().toLowerCase();
+
+            final isSeller = (cleanP.isNotEmpty && sPhone.isNotEmpty && (sPhone.endsWith(cleanP) || cleanP.endsWith(sPhone))) ||
+                (cleanEmail.isNotEmpty && sEmail.isNotEmpty && cleanEmail == sEmail);
 
             final counterpartName = isSeller ? (c['buyer_name'] ?? 'Buyer') : (c['seller_name'] ?? 'Direct Owner');
-            final counterpartPhone = isSeller ? (c['buyer_phone'] ?? '') : (c['seller_phone'] ?? '');
+            final counterpartRaw = isSeller ? rawBuyer : rawSeller;
+            final counterpartPhone = counterpartRaw.contains('@') ? '' : counterpartRaw;
+            final counterpartEmail = isSeller ? bEmail : sEmail;
 
             final existingIndex = localConvs.indexWhere((lc) => lc.id == convId);
 
@@ -92,7 +120,7 @@ class ChatRepository {
                   name: counterpartName,
                   agencyName: isSeller ? 'வாங்குபவர் (Buyer)' : 'சொத்து உரிமையாளர் (Owner)',
                   phone: counterpartPhone,
-                  email: '',
+                  email: counterpartEmail,
                   avatarKey: 'agent_1',
                   rating: 5.0,
                   reviewsCount: 1,
@@ -222,6 +250,7 @@ class ChatRepository {
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
           'action': 'send',
+          'id': userMsg.id,
           'conversation_id': conversationId,
           'property_id': conv?.property.id ?? '',
           'property_title': conv?.property.title ?? '',

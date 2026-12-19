@@ -22,7 +22,7 @@ class MyAdsScreen extends ConsumerStatefulWidget {
 class _MyAdsScreenState extends ConsumerState<MyAdsScreen> with SingleTickerProviderStateMixin {
   late TabController _tabController;
 
-  final List<String> _tabs = ['All', 'Active', 'Pending', 'Rejected', 'Sold'];
+  final List<String> _tabs = ['All', 'Active', 'Paused', 'Pending', 'Rejected', 'Sold'];
 
   void _handlePostAdClick() {
     final user = ref.read(userProfileProvider);
@@ -99,6 +99,7 @@ class _MyAdsScreenState extends ConsumerState<MyAdsScreen> with SingleTickerProv
 
     // Stats calculations
     final activeCount = myAds.where((p) => p.status.toLowerCase() == 'active' || p.status.toLowerCase() == 'published').length;
+    final pausedCount = myAds.where((p) => p.status.toLowerCase() == 'paused').length;
     final pendingCount = myAds.where((p) => p.status.toLowerCase() == 'pending').length;
     final rejectedCount = myAds.where((p) => p.status.toLowerCase() == 'rejected').length;
     final soldCount = myAds.where((p) => p.status.toLowerCase() == 'sold').length;
@@ -124,6 +125,7 @@ class _MyAdsScreenState extends ConsumerState<MyAdsScreen> with SingleTickerProv
           tabs: [
             Tab(text: 'அனைத்தும் (${myAds.length})'),
             Tab(text: 'நேரலை ($activeCount)'),
+            Tab(text: 'நிறுத்தம் ($pausedCount)'),
             Tab(text: 'காத்திருப்பு ($pendingCount)'),
             Tab(text: 'நிராகரிப்பு ($rejectedCount)'),
             Tab(text: 'விற்பனை ($soldCount)'),
@@ -221,6 +223,7 @@ class _MyAdsScreenState extends ConsumerState<MyAdsScreen> with SingleTickerProv
                       children: [
                         _buildAdsList(myAds, 'all'),
                         _buildAdsList(myAds.where((p) => p.status.toLowerCase() == 'active' || p.status.toLowerCase() == 'published').toList(), 'active'),
+                        _buildAdsList(myAds.where((p) => p.status.toLowerCase() == 'paused').toList(), 'paused'),
                         _buildAdsList(myAds.where((p) => p.status.toLowerCase() == 'pending').toList(), 'pending'),
                         _buildAdsList(myAds.where((p) => p.status.toLowerCase() == 'rejected').toList(), 'rejected'),
                         _buildAdsList(myAds.where((p) => p.status.toLowerCase() == 'sold').toList(), 'sold'),
@@ -323,10 +326,25 @@ class _MyAdsScreenState extends ConsumerState<MyAdsScreen> with SingleTickerProv
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           _buildStatusBadge(ad.status),
-                          Text(
-                            ad.propertyType,
-                            style: AppTextStyles.labelSmall.copyWith(color: AppColors.primary),
-                          ),
+                          if (ad.status.toLowerCase() == 'active' && ad.isUserPosted)
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFEFF6FF),
+                                borderRadius: BorderRadius.circular(5),
+                              ),
+                              child: Text(
+                                ad.remainingActiveDays == 0
+                                    ? 'இன்று கடைசி'
+                                    : '${ad.remainingActiveDays}d left',
+                                style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Color(0xFF1D4ED8)),
+                              ),
+                            )
+                          else
+                            Text(
+                              ad.propertyType,
+                              style: AppTextStyles.labelSmall.copyWith(color: AppColors.primary),
+                            ),
                         ],
                       ),
                       const SizedBox(height: 6),
@@ -391,11 +409,13 @@ class _MyAdsScreenState extends ConsumerState<MyAdsScreen> with SingleTickerProv
 
           const Divider(height: 1, color: AppColors.borderLight),
 
-          // Actions Row: Preview, Edit, Mark as Sold, Delete
+          // Actions Row: Preview, Edit, Mark as Sold / Resume, Delete
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
+            child: Wrap(
+              alignment: WrapAlignment.spaceEvenly,
+              spacing: 2,
+              runSpacing: 0,
               children: [
                 // Preview
                 TextButton.icon(
@@ -423,8 +443,26 @@ class _MyAdsScreenState extends ConsumerState<MyAdsScreen> with SingleTickerProv
                   style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
                 ),
 
-                // Mark Sold
-                if (ad.status != 'sold')
+                // Resume (when paused) or Mark Sold (when active)
+                if (ad.status.toLowerCase() == 'paused')
+                  TextButton.icon(
+                    onPressed: () async {
+                      await ref.read(propertiesProvider.notifier).resumeProperty(ad.id);
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('✅ விளம்பரம் மீண்டும் 20 நாட்களுக்கு நேரலையாக்கப்பட்டது! (Ad Resumed)'),
+                            behavior: SnackBarBehavior.floating,
+                            backgroundColor: AppColors.emerald,
+                          ),
+                        );
+                      }
+                    },
+                    icon: const Icon(Icons.play_circle_outline_rounded, size: 16, color: AppColors.emerald),
+                    label: const Text('Resume', style: TextStyle(color: AppColors.emerald, fontSize: 13, fontWeight: FontWeight.w700)),
+                    style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                  )
+                else if (ad.status != 'sold')
                   TextButton.icon(
                     onPressed: () => _confirmMarkSold(ad),
                     icon: const Icon(Icons.check_circle_outline_rounded, size: 16, color: AppColors.warning),
@@ -433,14 +471,43 @@ class _MyAdsScreenState extends ConsumerState<MyAdsScreen> with SingleTickerProv
                   ),
 
                 // Delete
-                IconButton(
-                  icon: const Icon(Icons.delete_outline_rounded, size: 18, color: AppColors.error),
-                  tooltip: 'Delete Ad',
+                TextButton.icon(
                   onPressed: () => _confirmDelete(ad),
+                  icon: const Icon(Icons.delete_outline_rounded, size: 16, color: AppColors.error),
+                  label: const Text('Delete', style: TextStyle(color: AppColors.error, fontSize: 13)),
+                  style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
                 ),
               ],
             ),
           ),
+
+          // Prominent notice for Paused (20-day expired) ads
+          if (ad.status.toLowerCase() == 'paused') ...[
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              decoration: const BoxDecoration(
+                color: Color(0xFFF3E8FF),
+                borderRadius: BorderRadius.only(
+                  bottomLeft: Radius.circular(18),
+                  bottomRight: Radius.circular(18),
+                ),
+                border: Border(top: BorderSide(color: Color(0xFFD8B4FE))),
+              ),
+              child: const Row(
+                children: [
+                  Icon(Icons.pause_circle_filled_rounded, size: 16, color: Color(0xFF7E22CE)),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '⏸️ 20 நாட்கள் முடிந்ததால் விளம்பரம் நிறுத்தப்பட்டுள்ளது. மீண்டும் காண்பிக்க Resume செய்யவும்.',
+                      style: TextStyle(fontSize: 12, color: Color(0xFF581C87), fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
 
           // Prominent Processing / Under Review notice for Pending ads
           if (ad.status.toLowerCase() == 'pending') ...[
@@ -514,6 +581,11 @@ class _MyAdsScreenState extends ConsumerState<MyAdsScreen> with SingleTickerProv
         text = const Color(0xFF16A34A);
         label = '✅ ஒப்புதல் (Approved)';
         break;
+      case 'paused':
+        bg = const Color(0xFFF3E8FF);
+        text = const Color(0xFF7E22CE);
+        label = '⏸️ நிறுத்தம் (Paused)';
+        break;
       case 'pending':
         bg = const Color(0xFFFEF3C7);
         text = const Color(0xFFD97706);
@@ -583,21 +655,23 @@ class _MyAdsScreenState extends ConsumerState<MyAdsScreen> with SingleTickerProv
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        title: const Text('Delete Listing?'),
-        content: Text('This will remove "${ad.title}" permanently from your local device listings.'),
+        title: const Text('விளம்பரத்தை நீக்கவா? (Delete Listing?)'),
+        content: Text('Are you sure you want to permanently delete "${ad.title}"?'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
           ElevatedButton(
-            onPressed: () {
+            onPressed: () async {
               Navigator.pop(ctx);
-              ref.read(propertiesProvider.notifier).deleteProperty(ad.id);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Property deleted from device storage.'),
-                  behavior: SnackBarBehavior.floating,
-                  backgroundColor: AppColors.error,
-                ),
-              );
+              await ref.read(propertiesProvider.notifier).deleteProperty(ad.id);
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('விளம்பரம் நீக்கப்பட்டது (Property deleted).'),
+                    behavior: SnackBarBehavior.floating,
+                    backgroundColor: AppColors.error,
+                  ),
+                );
+              }
             },
             style: ElevatedButton.styleFrom(backgroundColor: AppColors.error, foregroundColor: Colors.white),
             child: const Text('Delete'),

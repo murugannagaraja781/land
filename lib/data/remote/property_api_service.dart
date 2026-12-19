@@ -81,7 +81,7 @@ class PropertyApiService {
 
       final response = await http
           .post(uri, headers: _headers, body: body)
-          .timeout(const Duration(seconds: 6));
+          .timeout(const Duration(seconds: 20));
 
       if (response.statusCode == 200 || response.statusCode == 201) {
         final dynamic decoded = jsonDecode(response.body);

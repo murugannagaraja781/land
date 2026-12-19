@@ -153,7 +153,9 @@ class _AdminUsersScreenState extends State<AdminUsersScreen>
         itemBuilder: (context, index) {
           final u = filtered[index];
           final isOnline = u['is_online'] == true;
-          final phone = u['user_phone'] ?? '';
+          final phone = (u['user_phone'] ?? '').toString();
+          final email = (u['user_email'] ?? '').toString();
+          final lastSeen = (u['last_seen'] ?? '').toString();
 
           return Card(
             elevation: 1,
@@ -173,9 +175,14 @@ class _AdminUsersScreenState extends State<AdminUsersScreen>
               subtitle: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(phone.isNotEmpty ? phone : 'போன் எண் இல்லை', style: const TextStyle(fontSize: 12)),
+                  if (phone.isNotEmpty)
+                    Text('📞 $phone', style: const TextStyle(fontSize: 12)),
+                  if (email.isNotEmpty)
+                    Text('✉️ $email', style: const TextStyle(fontSize: 12, color: Color(0xFF334155))),
+                  if (phone.isEmpty && email.isEmpty)
+                    const Text('தொடர்பு விபரம் இல்லை', style: TextStyle(fontSize: 12)),
                   Text(
-                    '${u['platform'] ?? 'App'} • ${u['status'] ?? 'Active'}',
+                    '${u['platform'] ?? 'App'} • ${u['status'] ?? 'Active'}${lastSeen.isNotEmpty ? ' • $lastSeen' : ''}',
                     style: TextStyle(fontSize: 11, color: isOnline ? Colors.green : Colors.grey),
                   ),
                 ],

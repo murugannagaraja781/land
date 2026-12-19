@@ -174,7 +174,7 @@ function updateStaticTexts() {
   }
   const headerLoc = document.getElementById('headerLocation');
   if (headerLoc) {
-    headerLoc.textContent = state.lang === 'ta' ? 'தென்காசி' : 'Tenkasi';
+    headerLoc.textContent = state.liveGpsArea || (state.lang === 'ta' ? 'GPS...' : 'GPS...');
   }
 }
 
@@ -228,6 +228,117 @@ function filterByLocation(loc) {
   renderProperties();
   window.scrollTo({ top: 350, behavior: 'smooth' });
 }
+
+// --- Live GPS & Nearby Cities ---
+const TN_NEARBY_CITIES = [
+  { name: 'Tenkasi', ta: 'தென்காசி', lat: 8.9594, lng: 77.3160 },
+  { name: 'Courtallam', ta: 'குற்றாலம்', lat: 8.9324, lng: 77.2690 },
+  { name: 'Pavoorchatram', ta: 'பாவூர்சத்திரம்', lat: 8.9056, lng: 77.3828 },
+  { name: 'Surandai', ta: 'சுரண்டை', lat: 8.9781, lng: 77.4162 },
+  { name: 'Shenkottai', ta: 'செங்கோட்டை', lat: 8.9735, lng: 77.2470 },
+  { name: 'Alangulam', ta: 'ஆலங்குளம்', lat: 8.8719, lng: 77.4988 },
+  { name: 'Kadayanallur', ta: 'கடையநல்லூர்', lat: 9.0762, lng: 77.3489 },
+  { name: 'Sankarankovil', ta: 'சங்கரன்கோவில்', lat: 9.1726, lng: 77.5422 },
+  { name: 'Tirunelveli', ta: 'திருநெல்வேலி', lat: 8.7139, lng: 77.7567 },
+];
+
+function haversineKm(lat1, lng1, lat2, lng2) {
+  const toRad = d => (d * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+async function detectWebLiveGps(closeOnSuccess = false) {
+  const headerLoc = document.getElementById('headerLocation');
+  const statusEl = document.getElementById('gpsStatusBanner');
+  if (statusEl) statusEl.textContent = '📡 நேரலை GPS இருப்பிடம் கண்டறியப்படுகிறது...';
+
+  if (!navigator.geolocation) {
+    if (statusEl) statusEl.textContent = '⚠️ Browser GPS ஆதரவு இல்லை';
+    return;
+  }
+
+  navigator.geolocation.getCurrentPosition(
+    async (pos) => {
+      const lat = pos.coords.latitude;
+      const lng = pos.coords.longitude;
+      state.userCoords = { lat, lng };
+
+      let area = '';
+      try {
+        const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=16&addressdetails=1`);
+        if (res.ok) {
+          const data = await res.json();
+          const addr = data.address || {};
+          area = addr.village || addr.town || addr.suburb || addr.city_district || addr.city || '';
+        }
+      } catch (_) {}
+
+      if (!area) {
+        const sorted = [...TN_NEARBY_CITIES].sort((a, b) => haversineKm(lat, lng, a.lat, a.lng) - haversineKm(lat, lng, b.lat, b.lng));
+        area = sorted[0].name;
+      }
+
+      state.liveGpsArea = area;
+      if (headerLoc) headerLoc.textContent = area;
+      if (statusEl) statusEl.textContent = `✅ நேரலை GPS: ${area} (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
+      renderNearbyCitiesList();
+      if (closeOnSuccess) setTimeout(closeLocationModal, 500);
+    },
+    (err) => {
+      if (statusEl) statusEl.textContent = '⚠️ GPS அனுமதி மறுக்கப்பட்டது அல்லது கிடைக்கவில்லை';
+      if (headerLoc && !state.liveGpsArea) headerLoc.textContent = 'Tenkasi';
+      renderNearbyCitiesList();
+    },
+    { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 }
+  );
+}
+
+function renderNearbyCitiesList() {
+  const listEl = document.getElementById('nearbyCitiesList');
+  if (!listEl) return;
+  const coords = state.userCoords;
+  const items = TN_NEARBY_CITIES.map(c => ({
+    ...c,
+    dist: coords ? haversineKm(coords.lat, coords.lng, c.lat, c.lng) : null,
+  }));
+  if (coords) items.sort((a, b) => a.dist - b.dist);
+
+  listEl.innerHTML = items.map(c => `
+    <div onclick="selectNearbyCity('${c.name}', '${c.ta}')" style="display:flex; justify-content:space-between; align-items:center; padding:10px 12px; border:1px solid #E2E8F0; border-radius:10px; cursor:pointer; background:#F8FAFC;">
+      <span style="font-weight:700; font-size:13.5px; color:#0F172A;">📍 ${c.ta} (${c.name})</span>
+      ${c.dist !== null ? `<span style="font-size:11px; font-weight:700; color:#2563EB; background:#EFF6FF; padding:2px 8px; border-radius:6px;">${c.dist < 1 ? Math.round(c.dist * 1000) + ' m' : c.dist.toFixed(1) + ' km'}</span>` : ''}
+    </div>
+  `).join('');
+}
+
+function selectNearbyCity(name, ta) {
+  state.liveGpsArea = state.lang === 'ta' ? ta : name;
+  const headerLoc = document.getElementById('headerLocation');
+  if (headerLoc) headerLoc.textContent = state.liveGpsArea;
+  closeLocationModal();
+  filterByLocation(name);
+}
+
+function openLocationModal() {
+  const modal = document.getElementById('locationModal');
+  if (modal) {
+    modal.style.display = 'flex';
+    renderNearbyCitiesList();
+  }
+}
+
+function closeLocationModal() {
+  const modal = document.getElementById('locationModal');
+  if (modal) modal.style.display = 'none';
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  detectWebLiveGps(false);
+});
 
 // --- 3. Property Data Fetching & Rendering ---
 async function fetchProperties() {
@@ -552,6 +663,59 @@ function openPropertyDetail(propId) {
   `;
 
   modal.classList.add('active');
+  detectPostAdGps(false);
+}
+
+function detectPostAdGps(manualClick = false) {
+  const locInput = document.getElementById('postAdLocationInput');
+  const latInput = document.getElementById('postAdLatitude');
+  const lngInput = document.getElementById('postAdLongitude');
+  const statusEl = document.getElementById('postAdGpsStatus');
+
+  if (statusEl) statusEl.textContent = '📡 நேரலை GPS பெறப்படுகிறது...';
+  if (!navigator.geolocation) {
+    if (statusEl) statusEl.textContent = '⚠️ Browser GPS ஆதரவு இல்லை';
+    return;
+  }
+
+  navigator.geolocation.getCurrentPosition(
+    async (pos) => {
+      const lat = pos.coords.latitude;
+      const lng = pos.coords.longitude;
+      if (latInput) latInput.value = lat;
+      if (lngInput) lngInput.value = lng;
+
+      let area = '';
+      try {
+        const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=16&addressdetails=1`);
+        if (res.ok) {
+          const data = await res.json();
+          const addr = data.address || {};
+          area = addr.village || addr.town || addr.suburb || addr.city_district || addr.city || '';
+        }
+      } catch (_) {}
+
+      if (!area) {
+        const sorted = [...TN_NEARBY_CITIES].sort((a, b) => haversineKm(lat, lng, a.lat, a.lng) - haversineKm(lat, lng, b.lat, b.lng));
+        area = sorted[0].name;
+      }
+
+      if (locInput && (manualClick || !locInput.value.trim())) {
+        locInput.value = area;
+      }
+      if (statusEl) {
+        statusEl.style.color = '#15803D';
+        statusEl.textContent = `✅ நேரலை GPS இணைக்கப்பட்டது: ${area} (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
+      }
+    },
+    () => {
+      if (statusEl) {
+        statusEl.style.color = '#DC2626';
+        statusEl.textContent = '⚠️ GPS அனுமதி வழங்கவும் (அல்லது ஊர் பெயரை உள்ளிடவும்)';
+      }
+    },
+    { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 }
+  );
 }
 
 function closeModal(modalId) {
@@ -653,6 +817,59 @@ function openBuyerBoardModal() {
   `).join('');
 
   modal.classList.add('active');
+  detectPostAdGps(false);
+}
+
+function detectPostAdGps(manualClick = false) {
+  const locInput = document.getElementById('postAdLocationInput');
+  const latInput = document.getElementById('postAdLatitude');
+  const lngInput = document.getElementById('postAdLongitude');
+  const statusEl = document.getElementById('postAdGpsStatus');
+
+  if (statusEl) statusEl.textContent = '📡 நேரலை GPS பெறப்படுகிறது...';
+  if (!navigator.geolocation) {
+    if (statusEl) statusEl.textContent = '⚠️ Browser GPS ஆதரவு இல்லை';
+    return;
+  }
+
+  navigator.geolocation.getCurrentPosition(
+    async (pos) => {
+      const lat = pos.coords.latitude;
+      const lng = pos.coords.longitude;
+      if (latInput) latInput.value = lat;
+      if (lngInput) lngInput.value = lng;
+
+      let area = '';
+      try {
+        const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=16&addressdetails=1`);
+        if (res.ok) {
+          const data = await res.json();
+          const addr = data.address || {};
+          area = addr.village || addr.town || addr.suburb || addr.city_district || addr.city || '';
+        }
+      } catch (_) {}
+
+      if (!area) {
+        const sorted = [...TN_NEARBY_CITIES].sort((a, b) => haversineKm(lat, lng, a.lat, a.lng) - haversineKm(lat, lng, b.lat, b.lng));
+        area = sorted[0].name;
+      }
+
+      if (locInput && (manualClick || !locInput.value.trim())) {
+        locInput.value = area;
+      }
+      if (statusEl) {
+        statusEl.style.color = '#15803D';
+        statusEl.textContent = `✅ நேரலை GPS இணைக்கப்பட்டது: ${area} (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
+      }
+    },
+    () => {
+      if (statusEl) {
+        statusEl.style.color = '#DC2626';
+        statusEl.textContent = '⚠️ GPS அனுமதி வழங்கவும் (அல்லது ஊர் பெயரை உள்ளிடவும்)';
+      }
+    },
+    { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 }
+  );
 }
 
 // --- 9. Post Free Ad Wizard Modal ---
@@ -668,6 +885,59 @@ function openPostAdModal(category) {
     handlePropertyTypeChange(active);
   }
   modal.classList.add('active');
+  detectPostAdGps(false);
+}
+
+function detectPostAdGps(manualClick = false) {
+  const locInput = document.getElementById('postAdLocationInput');
+  const latInput = document.getElementById('postAdLatitude');
+  const lngInput = document.getElementById('postAdLongitude');
+  const statusEl = document.getElementById('postAdGpsStatus');
+
+  if (statusEl) statusEl.textContent = '📡 நேரலை GPS பெறப்படுகிறது...';
+  if (!navigator.geolocation) {
+    if (statusEl) statusEl.textContent = '⚠️ Browser GPS ஆதரவு இல்லை';
+    return;
+  }
+
+  navigator.geolocation.getCurrentPosition(
+    async (pos) => {
+      const lat = pos.coords.latitude;
+      const lng = pos.coords.longitude;
+      if (latInput) latInput.value = lat;
+      if (lngInput) lngInput.value = lng;
+
+      let area = '';
+      try {
+        const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=16&addressdetails=1`);
+        if (res.ok) {
+          const data = await res.json();
+          const addr = data.address || {};
+          area = addr.village || addr.town || addr.suburb || addr.city_district || addr.city || '';
+        }
+      } catch (_) {}
+
+      if (!area) {
+        const sorted = [...TN_NEARBY_CITIES].sort((a, b) => haversineKm(lat, lng, a.lat, a.lng) - haversineKm(lat, lng, b.lat, b.lng));
+        area = sorted[0].name;
+      }
+
+      if (locInput && (manualClick || !locInput.value.trim())) {
+        locInput.value = area;
+      }
+      if (statusEl) {
+        statusEl.style.color = '#15803D';
+        statusEl.textContent = `✅ நேரலை GPS இணைக்கப்பட்டது: ${area} (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
+      }
+    },
+    () => {
+      if (statusEl) {
+        statusEl.style.color = '#DC2626';
+        statusEl.textContent = '⚠️ GPS அனுமதி வழங்கவும் (அல்லது ஊர் பெயரை உள்ளிடவும்)';
+      }
+    },
+    { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 }
+  );
 }
 
 function handlePropertyTypeChange(type) {
@@ -755,7 +1025,7 @@ async function handlePostAdSubmit(event) {
     else if (unit === 'Kuzhi') calculatedSqFt = Math.round(unitVal * 144);
     else calculatedSqFt = Math.round(unitVal);
     approval = formData.get('landApproval') || 'DTCP Approved';
-    loanOk = formData.get('landFinance') === 'Yes';
+    // loanOk removed per user request
     subType = 'மனை / நிலம்';
     facing = formData.get('landFacing') || 'East';
   } else if (isFarmland) {
@@ -775,7 +1045,6 @@ async function handlePostAdSubmit(event) {
     approval = formData.get('aptApproval') || 'CMDA / DTCP Approved';
     facing = formData.get('aptFacing') || 'East';
     amenities.push(formData.get('aptWater') || 'Bore Water');
-    if (formData.get('aptLift') === 'Yes') amenities.push('லிஃப்ட் வசதி உண்டு');
   } else if (isRental) {
     subType = formData.get('rentalSubType') || 'வீடு (House)';
     unit = 'Rent';
@@ -793,12 +1062,14 @@ async function handlePostAdSubmit(event) {
     price: Number(formData.get('price')),
     isPriceNegotiable: formData.get('priceType') === 'Negotiable',
     location: formData.get('location'),
+    latitude: formData.get('latitude') ? Number(formData.get('latitude')) : null,
+    longitude: formData.get('longitude') ? Number(formData.get('longitude')) : null,
     areaSqFt: calculatedSqFt,
     bedrooms: bedrooms,
     rentalSubType: subType,
     furnishingStatus: isHouse ? (formData.get('houseStatus') || 'Complete (முழுமை பெற்றது)') : 'Unfurnished',
     approvalType: approval,
-    isBankLoanAvailable: loanOk,
+    isBankLoanAvailable: false,
     landFeatures: amenities.length ? amenities : ['போர்வெல்', 'EB மின் இணைப்பு'],
     landUnitValue: unitVal,
     landUnit: unit,
@@ -861,6 +1132,8 @@ async function handleLegalAdviceSubmit(event) {
     name: formData.get('name'),
     phone: formData.get('phone'),
     location: formData.get('location'),
+    latitude: formData.get('latitude') ? Number(formData.get('latitude')) : null,
+    longitude: formData.get('longitude') ? Number(formData.get('longitude')) : null,
     serviceType: formData.get('serviceType'),
     notes: formData.get('notes')
   };
@@ -977,6 +1250,59 @@ function openGoogleLoginModal(reason = '') {
   }
 
   modal.classList.add('active');
+  detectPostAdGps(false);
+}
+
+function detectPostAdGps(manualClick = false) {
+  const locInput = document.getElementById('postAdLocationInput');
+  const latInput = document.getElementById('postAdLatitude');
+  const lngInput = document.getElementById('postAdLongitude');
+  const statusEl = document.getElementById('postAdGpsStatus');
+
+  if (statusEl) statusEl.textContent = '📡 நேரலை GPS பெறப்படுகிறது...';
+  if (!navigator.geolocation) {
+    if (statusEl) statusEl.textContent = '⚠️ Browser GPS ஆதரவு இல்லை';
+    return;
+  }
+
+  navigator.geolocation.getCurrentPosition(
+    async (pos) => {
+      const lat = pos.coords.latitude;
+      const lng = pos.coords.longitude;
+      if (latInput) latInput.value = lat;
+      if (lngInput) lngInput.value = lng;
+
+      let area = '';
+      try {
+        const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=16&addressdetails=1`);
+        if (res.ok) {
+          const data = await res.json();
+          const addr = data.address || {};
+          area = addr.village || addr.town || addr.suburb || addr.city_district || addr.city || '';
+        }
+      } catch (_) {}
+
+      if (!area) {
+        const sorted = [...TN_NEARBY_CITIES].sort((a, b) => haversineKm(lat, lng, a.lat, a.lng) - haversineKm(lat, lng, b.lat, b.lng));
+        area = sorted[0].name;
+      }
+
+      if (locInput && (manualClick || !locInput.value.trim())) {
+        locInput.value = area;
+      }
+      if (statusEl) {
+        statusEl.style.color = '#15803D';
+        statusEl.textContent = `✅ நேரலை GPS இணைக்கப்பட்டது: ${area} (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
+      }
+    },
+    () => {
+      if (statusEl) {
+        statusEl.style.color = '#DC2626';
+        statusEl.textContent = '⚠️ GPS அனுமதி வழங்கவும் (அல்லது ஊர் பெயரை உள்ளிடவும்)';
+      }
+    },
+    { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 }
+  );
 }
 
 // --- Firebase Web Configuration ---
@@ -1116,6 +1442,59 @@ function openUserPhoneModal() {
   }
 
   modal.classList.add('active');
+  detectPostAdGps(false);
+}
+
+function detectPostAdGps(manualClick = false) {
+  const locInput = document.getElementById('postAdLocationInput');
+  const latInput = document.getElementById('postAdLatitude');
+  const lngInput = document.getElementById('postAdLongitude');
+  const statusEl = document.getElementById('postAdGpsStatus');
+
+  if (statusEl) statusEl.textContent = '📡 நேரலை GPS பெறப்படுகிறது...';
+  if (!navigator.geolocation) {
+    if (statusEl) statusEl.textContent = '⚠️ Browser GPS ஆதரவு இல்லை';
+    return;
+  }
+
+  navigator.geolocation.getCurrentPosition(
+    async (pos) => {
+      const lat = pos.coords.latitude;
+      const lng = pos.coords.longitude;
+      if (latInput) latInput.value = lat;
+      if (lngInput) lngInput.value = lng;
+
+      let area = '';
+      try {
+        const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=16&addressdetails=1`);
+        if (res.ok) {
+          const data = await res.json();
+          const addr = data.address || {};
+          area = addr.village || addr.town || addr.suburb || addr.city_district || addr.city || '';
+        }
+      } catch (_) {}
+
+      if (!area) {
+        const sorted = [...TN_NEARBY_CITIES].sort((a, b) => haversineKm(lat, lng, a.lat, a.lng) - haversineKm(lat, lng, b.lat, b.lng));
+        area = sorted[0].name;
+      }
+
+      if (locInput && (manualClick || !locInput.value.trim())) {
+        locInput.value = area;
+      }
+      if (statusEl) {
+        statusEl.style.color = '#15803D';
+        statusEl.textContent = `✅ நேரலை GPS இணைக்கப்பட்டது: ${area} (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
+      }
+    },
+    () => {
+      if (statusEl) {
+        statusEl.style.color = '#DC2626';
+        statusEl.textContent = '⚠️ GPS அனுமதி வழங்கவும் (அல்லது ஊர் பெயரை உள்ளிடவும்)';
+      }
+    },
+    { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 }
+  );
 }
 
 function handleUserPhoneSubmit(event) {
@@ -1391,6 +1770,59 @@ function promptContactUnlockPay(propId) {
   `;
 
   modal.classList.add('active');
+  detectPostAdGps(false);
+}
+
+function detectPostAdGps(manualClick = false) {
+  const locInput = document.getElementById('postAdLocationInput');
+  const latInput = document.getElementById('postAdLatitude');
+  const lngInput = document.getElementById('postAdLongitude');
+  const statusEl = document.getElementById('postAdGpsStatus');
+
+  if (statusEl) statusEl.textContent = '📡 நேரலை GPS பெறப்படுகிறது...';
+  if (!navigator.geolocation) {
+    if (statusEl) statusEl.textContent = '⚠️ Browser GPS ஆதரவு இல்லை';
+    return;
+  }
+
+  navigator.geolocation.getCurrentPosition(
+    async (pos) => {
+      const lat = pos.coords.latitude;
+      const lng = pos.coords.longitude;
+      if (latInput) latInput.value = lat;
+      if (lngInput) lngInput.value = lng;
+
+      let area = '';
+      try {
+        const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=16&addressdetails=1`);
+        if (res.ok) {
+          const data = await res.json();
+          const addr = data.address || {};
+          area = addr.village || addr.town || addr.suburb || addr.city_district || addr.city || '';
+        }
+      } catch (_) {}
+
+      if (!area) {
+        const sorted = [...TN_NEARBY_CITIES].sort((a, b) => haversineKm(lat, lng, a.lat, a.lng) - haversineKm(lat, lng, b.lat, b.lng));
+        area = sorted[0].name;
+      }
+
+      if (locInput && (manualClick || !locInput.value.trim())) {
+        locInput.value = area;
+      }
+      if (statusEl) {
+        statusEl.style.color = '#15803D';
+        statusEl.textContent = `✅ நேரலை GPS இணைக்கப்பட்டது: ${area} (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
+      }
+    },
+    () => {
+      if (statusEl) {
+        statusEl.style.color = '#DC2626';
+        statusEl.textContent = '⚠️ GPS அனுமதி வழங்கவும் (அல்லது ஊர் பெயரை உள்ளிடவும்)';
+      }
+    },
+    { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 }
+  );
 }
 
 function handleUpiClick(propId, appName) {

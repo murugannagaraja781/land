@@ -261,7 +261,7 @@ switch ($method) {
 
             $convId = trim($input['conversation_id'] ?? '');
             $now = date('Y-m-d H:i:s');
-            $msgId = 'msg_' . time() . '_' . rand(100, 999);
+            $msgId = !empty($input['id']) ? trim((string)$input['id']) : ('msg_' . time() . '_' . rand(100, 999));
 
             // 1. Generate or fetch conversation ID
             $cleanB = cleanPhone($buyerPhone);

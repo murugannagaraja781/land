@@ -230,7 +230,7 @@ class _LocationDialogState extends ConsumerState<LocationDialog> {
           const SizedBox(height: 12),
 
           const Text(
-            'பிரபலமான பகுதிகள் (Popular Towns)',
+            'அருகிலுள்ள பகுதிகள் (Nearby Cities)',
             style: TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w700,
@@ -239,17 +239,33 @@ class _LocationDialogState extends ConsumerState<LocationDialog> {
           ),
           const SizedBox(height: 8),
 
-          // 2. Popular Towns List
+          // 2. Nearby Cities List (sorted by distance from user's GPS)
           ConstrainedBox(
             constraints: BoxConstraints(
               maxHeight: MediaQuery.of(context).size.height * 0.40,
             ),
-            child: ListView.separated(
-              shrinkWrap: true,
-              itemCount: AppConstants.popularLocations.length,
-              separatorBuilder: (_, _) => const Divider(height: 1, color: AppColors.borderLight),
-              itemBuilder: (context, index) {
-                final loc = AppConstants.popularLocations[index];
+            child: Builder(
+              builder: (context) {
+                final sortedLocations = List<String>.from(AppConstants.popularLocations);
+                if (userLoc.latitude != null && userLoc.longitude != null) {
+                  sortedLocations.sort((a, b) {
+                    final aCoords = LocationService.getCoordinatesForTown(a.split(',').first.trim());
+                    final bCoords = LocationService.getCoordinatesForTown(b.split(',').first.trim());
+                    final dA = aCoords != null
+                        ? LocationService.calculateDistanceKm(userLoc.latitude!, userLoc.longitude!, aCoords['lat']!, aCoords['lng']!)
+                        : 9999.0;
+                    final dB = bCoords != null
+                        ? LocationService.calculateDistanceKm(userLoc.latitude!, userLoc.longitude!, bCoords['lat']!, bCoords['lng']!)
+                        : 9999.0;
+                    return dA.compareTo(dB);
+                  });
+                }
+                return ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: sortedLocations.length,
+                  separatorBuilder: (_, _) => const Divider(height: 1, color: AppColors.borderLight),
+                  itemBuilder: (context, index) {
+                    final loc = sortedLocations[index];
                 final isSelected = loc == currentLocation;
                 final townShort = loc.split(',').first.trim();
 
@@ -322,6 +338,8 @@ class _LocationDialogState extends ConsumerState<LocationDialog> {
                     ref.read(userLocationProvider.notifier).setManualLocation(loc);
                     ref.read(localStorageServiceProvider).setCurrentLocation(loc);
                     Navigator.pop(context);
+                  },
+                );
                   },
                 );
               },

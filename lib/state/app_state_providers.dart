@@ -82,10 +82,20 @@ class UserLocationState {
 }
 
 class UserLocationNotifier extends Notifier<UserLocationState> {
+  bool _hasAutoDetected = false;
+
   @override
   UserLocationState build() {
-    final location = ref.watch(selectedLocationProvider);
+    // Read initial location without watching so live GPS updates aren't overwritten
+    // when selectedLocationProvider is updated alongside setLiveLocation().
+    final location = ref.read(selectedLocationProvider);
     final coords = LocationService.getCoordinatesForTown(location);
+
+    if (!_hasAutoDetected) {
+      _hasAutoDetected = true;
+      Future.microtask(() => autoDetectLiveLocation());
+    }
+
     return UserLocationState(
       latitude: coords?['lat'] ?? 8.9594,
       longitude: coords?['lng'] ?? 77.3160,
@@ -93,6 +103,28 @@ class UserLocationNotifier extends Notifier<UserLocationState> {
       areaName: location.split(',').first.trim(),
       cityName: location,
     );
+  }
+
+  /// Automatically detect GPS location on startup without interrupting UI
+  Future<void> autoDetectLiveLocation() async {
+    try {
+      final result = await LocationService.getCurrentLiveLocation();
+      if (!result.isLiveGps) return;
+
+      final area = result.estimatedArea.isNotEmpty
+          ? result.estimatedArea
+          : result.estimatedCity;
+      final city = result.estimatedCity.isNotEmpty
+          ? result.estimatedCity
+          : 'Tamil Nadu';
+      final fullLoc = area.isNotEmpty ? '$area, $city' : city;
+
+      setLiveLocation(result);
+      ref.read(selectedLocationProvider.notifier).setLocation(fullLoc);
+      await ref.read(localStorageServiceProvider).setCurrentLocation(fullLoc);
+    } catch (e) {
+      debugPrint('Auto GPS detection skipped: $e');
+    }
   }
 
   void setLiveLocation(LiveLocationResult result) {
@@ -143,8 +175,25 @@ class PropertiesNotifier extends Notifier<List<Property>> {
   @override
   List<Property> build() {
     _repo = ref.watch(propertyRepositoryProvider);
-    Future.microtask(() => syncWithServer());
+    Future.microtask(() async {
+      await _autoPauseExpiredAds();
+      await syncWithServer();
+    });
     return _repo.getAllProperties();
+  }
+
+  Future<void> _autoPauseExpiredAds() async {
+    final all = _repo.getAllProperties();
+    bool changed = false;
+    for (final p in all) {
+      if (p.isExpired20Days) {
+        await _repo.updateProperty(p.copyWith(status: 'paused'));
+        changed = true;
+      }
+    }
+    if (changed) {
+      state = _repo.getAllProperties();
+    }
   }
 
   void refresh() {
@@ -180,9 +229,31 @@ class PropertiesNotifier extends Notifier<List<Property>> {
     }
   }
 
+  Future<void> pauseProperty(String propertyId) async {
+    final prop = _repo.getPropertyById(propertyId);
+    if (prop != null) {
+      final updated = prop.copyWith(status: 'paused');
+      await _repo.updateProperty(updated);
+      state = _repo.getAllProperties();
+    }
+  }
+
+  Future<void> resumeProperty(String propertyId) async {
+    final prop = _repo.getPropertyById(propertyId);
+    if (prop != null) {
+      final updated = prop.copyWith(
+        status: 'active',
+        postedDate: DateTime.now(),
+      );
+      await _repo.updateProperty(updated);
+      state = _repo.getAllProperties();
+    }
+  }
+
   Future<bool> syncWithServer() async {
     final synced = await _repo.syncWithRemoteServer();
     if (synced) {
+      await _autoPauseExpiredAds();
       state = _repo.getAllProperties();
     }
     return synced;
@@ -192,6 +263,7 @@ class PropertiesNotifier extends Notifier<List<Property>> {
     final storage = ref.read(localStorageServiceProvider);
     await storage.resetDemoData();
     ref.read(selectedLocationProvider.notifier).setLocation('Tenkasi, Tamil Nadu');
+    ref.read(userLocationProvider.notifier).setManualLocation('Tenkasi, Tamil Nadu');
     ref.read(selectedCategoryProvider.notifier).setCategory('all');
     state = _repo.getAllProperties();
   }
@@ -204,11 +276,11 @@ final propertiesProvider = NotifierProvider<PropertiesNotifier, List<Property>>(
 // 4. Computed Providers for Home Sections
 final featuredPropertiesProvider = Provider<List<Property>>((ref) {
   final all = ref.watch(propertiesProvider);
-  return all.where((p) => p.isFeatured && p.status == 'active').toList();
+  return all.where((p) => p.isFeatured && p.isVisibleToEndUser).toList();
 });
 
 final nearbyPropertiesProvider = Provider<List<Property>>((ref) {
-  final all = List<Property>.from(ref.watch(propertiesProvider).where((p) => p.status == 'active'));
+  final all = List<Property>.from(ref.watch(propertiesProvider).where((p) => p.isVisibleToEndUser));
   final userLoc = ref.watch(userLocationProvider);
 
   if (userLoc.latitude != null && userLoc.longitude != null) {
@@ -234,7 +306,7 @@ final nearbyPropertiesProvider = Provider<List<Property>>((ref) {
 });
 
 final latestPropertiesProvider = Provider<List<Property>>((ref) {
-  final all = List<Property>.from(ref.watch(propertiesProvider).where((p) => p.status == 'active'));
+  final all = List<Property>.from(ref.watch(propertiesProvider).where((p) => p.isVisibleToEndUser));
   final userLoc = ref.watch(userLocationProvider);
 
   if (userLoc.latitude != null && userLoc.longitude != null) {
@@ -271,7 +343,7 @@ final latestPropertiesProvider = Provider<List<Property>>((ref) {
 });
 
 final recommendedPropertiesProvider = Provider<List<Property>>((ref) {
-  final all = ref.watch(propertiesProvider).where((p) => p.status == 'active').toList();
+  final all = ref.watch(propertiesProvider).where((p) => p.isVisibleToEndUser).toList();
   return all.reversed.take(6).toList();
 });
 
@@ -499,8 +571,11 @@ class ConversationsNotifier extends Notifier<List<ChatConversation>> {
 
   Future<void> syncRemoteConversations() async {
     final user = _storage.getUserProfile();
-    if (user.phone.isNotEmpty) {
-      await _chatRepo.syncAllUserConversations(user.phone);
+    if (user.phone.isNotEmpty || user.email.isNotEmpty) {
+      await _chatRepo.syncAllUserConversations(
+        user.phone,
+        userEmail: user.email,
+      );
       state = _storage.getConversations();
     }
   }

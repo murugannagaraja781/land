@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
@@ -304,12 +305,15 @@ class LocationService {
       final url = Uri.parse(
         'https://nominatim.openstreetmap.org/reverse?format=json&lat=$lat&lon=$lng&zoom=18&addressdetails=1',
       );
+      final headers = kIsWeb
+          ? {'Accept-Language': 'ta,en'}
+          : {
+              'User-Agent': 'TenkasiDreamsLand/1.0 (contact@tenkasidreams.com)',
+              'Accept-Language': 'ta,en',
+            };
       final response = await http.get(
         url,
-        headers: {
-          'User-Agent': 'TenkasiDreamsLand/1.0 (contact@tenkasidreams.com)',
-          'Accept-Language': 'ta,en',
-        },
+        headers: headers,
       ).timeout(const Duration(seconds: 4));
 
       if (response.statusCode == 200) {
@@ -445,18 +449,32 @@ class LocationService {
         );
       }
 
-      // 3. Acquire Live Position with high accuracy and fallback to last known
+      // 3. Acquire Live Position with high accuracy, fallback to medium accuracy, then last known
       Position? position;
       try {
         position = await Geolocator.getCurrentPosition(
           locationSettings: const LocationSettings(
             accuracy: LocationAccuracy.high,
-            timeLimit: Duration(seconds: 10),
+            timeLimit: Duration(seconds: 8),
           ),
         );
       } catch (e) {
-        debugPrint('Current position fetch timeout/error, trying last known position: $e');
-        position = await Geolocator.getLastKnownPosition();
+        debugPrint('High accuracy GPS timeout/error, trying medium accuracy: $e');
+        try {
+          position = await Geolocator.getCurrentPosition(
+            locationSettings: const LocationSettings(
+              accuracy: LocationAccuracy.medium,
+              timeLimit: Duration(seconds: 10),
+            ),
+          );
+        } catch (e2) {
+          debugPrint('Medium accuracy position error, trying last known: $e2');
+          if (!kIsWeb) {
+            try {
+              position = await Geolocator.getLastKnownPosition();
+            } catch (_) {}
+          }
+        }
       }
 
       if (position == null) {
@@ -531,10 +549,9 @@ class LocationService {
     );
   }
 
-  /// Generates a Google Maps URL for opening in browser / native Maps app
+  /// Generates a Google Maps Navigation URL from current live GPS to the property's coordinates
   static String getGoogleMapsUrl(double lat, double lng, {String? label}) {
-    final query = label != null ? Uri.encodeComponent(label) : '$lat,$lng';
-    return 'https://www.google.com/maps/search/?api=1&query=$lat,$lng&query_place_id=$query';
+    return 'https://www.google.com/maps/dir/?api=1&destination=$lat,$lng&travelmode=driving';
   }
 }
 

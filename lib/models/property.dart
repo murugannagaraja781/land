@@ -407,5 +407,21 @@ class Property {
       powerPhase: map['powerPhase'],
     );
   }
+
+  /// User-posted ads are visible for 20 days before auto-pausing
+  bool get isExpired20Days =>
+      isUserPosted &&
+      status.toLowerCase() == 'active' &&
+      DateTime.now().difference(postedDate).inDays >= 20;
+
+  /// Whether this property should be shown to end users
+  bool get isVisibleToEndUser =>
+      status.toLowerCase() == 'active' && !isExpired20Days;
+
+  /// Remaining active days out of the 20-day listing window
+  int get remainingActiveDays {
+    final diff = 20 - DateTime.now().difference(postedDate).inDays;
+    return diff < 0 ? 0 : diff;
+  }
 }
 

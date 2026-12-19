@@ -34,15 +34,15 @@ $v = time();
         <span class="badge-super-admin">👑 Super Admin Access</span>
       </div>
 
-      <form id="loginForm">
+      <form id="loginForm" autocomplete="off">
         <div class="form-group">
           <label class="form-label" for="loginUsername">பயனர்பெயர் (Username / Login ID)</label>
-          <input type="text" id="loginUsername" class="form-control" placeholder="admin3" required autofocus>
+          <input type="text" id="loginUsername" class="form-control" placeholder="பயனர்பெயர் (Username)" autocomplete="off" readonly onfocus="this.removeAttribute('readonly');" required autofocus>
         </div>
 
         <div class="form-group">
           <label class="form-label" for="loginPassword">கடவுச்சொல் (Password)</label>
-          <input type="password" id="loginPassword" class="form-control" placeholder="••••••" required>
+          <input type="password" id="loginPassword" class="form-control" placeholder="கடவுச்சொல் (Password)" autocomplete="new-password" readonly onfocus="this.removeAttribute('readonly');" required>
         </div>
 
         <button type="submit" class="btn btn-primary btn-block" style="margin-top: 10px;">
@@ -1446,6 +1446,8 @@ $v = time();
               </div>
             </div>
           </div>
+        </section>
+
         <!-- ==================== TAB 9: LIVE USERS ==================== -->
         <section id="tab-live-users" class="tab-panel">
           <div class="panel-header">
@@ -1691,10 +1693,6 @@ $v = time();
             </div>
 
             <div style="display:flex; flex-direction:column; justify-content:center; gap:8px;">
-              <div class="checkbox-group">
-                <input type="checkbox" id="propBankLoan" checked>
-                <label for="propBankLoan">வங்கி கடன் வசதி (Bank Loan)</label>
-              </div>
               <div class="checkbox-group">
                 <input type="checkbox" id="propPriceNegotiable" checked>
                 <label for="propPriceNegotiable">விலை பேசலாம் (Negotiable)</label>

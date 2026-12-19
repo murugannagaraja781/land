@@ -101,8 +101,24 @@ class PropertyVisual extends StatelessWidget {
   }
 
   Widget _buildNetworkImage() {
+    final url = imageUrl!;
+    if (url.startsWith('data:image')) {
+      final commaIdx = url.indexOf(',');
+      if (commaIdx != -1) {
+        try {
+          final bytes = base64Decode(url.substring(commaIdx + 1));
+          return Image.memory(
+            bytes,
+            fit: fit,
+            errorBuilder: (context, error, stackTrace) => _buildAssetOrPainter(),
+          );
+        } catch (_) {
+          return _buildAssetOrPainter();
+        }
+      }
+    }
     return Image.network(
-      imageUrl!,
+      url,
       fit: fit,
       loadingBuilder: (context, child, loadingProgress) {
         if (loadingProgress == null) return child;

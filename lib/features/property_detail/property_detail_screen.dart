@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
@@ -178,7 +179,7 @@ class _PropertyDetailScreenState extends ConsumerState<PropertyDetailScreen> {
                           return PropertyVisual(
                             propertyType: property.propertyType,
                             visualIndex: index,
-                            customImageBase64: property.customImageBase64,
+                            customImageBase64: property.imageUrls.isNotEmpty ? null : property.customImageBase64,
                             imageUrl: currentUrl,
                             height: 320,
                             width: double.infinity,
@@ -202,6 +203,13 @@ class _PropertyDetailScreenState extends ConsumerState<PropertyDetailScreen> {
                             ),
                             Row(
                               children: [
+                                if (_isPropertyOwner(property)) ...[
+                                  _buildCircleButton(
+                                    icon: Icons.delete_outline_rounded,
+                                    onTap: () => _confirmDeleteOwnerProperty(context, property),
+                                  ),
+                                  const SizedBox(width: 10),
+                                ],
                                 // Share Button
                                 _buildCircleButton(
                                   icon: Icons.share_outlined,
@@ -422,10 +430,10 @@ class _PropertyDetailScreenState extends ConsumerState<PropertyDetailScreen> {
                       GridView.count(
                         shrinkWrap: true,
                         physics: const NeverScrollableScrollPhysics(),
-                        crossAxisCount: 3,
+                        crossAxisCount: MediaQuery.of(context).size.width < 360 ? 2 : 3,
                         mainAxisSpacing: 10,
                         crossAxisSpacing: 10,
-                        childAspectRatio: 1.25,
+                        childAspectRatio: 0.98,
                         children: [
                           _buildSpecBox(
                             icon: Icons.straighten_rounded,
@@ -447,11 +455,6 @@ class _PropertyDetailScreenState extends ConsumerState<PropertyDetailScreen> {
                             value: property.approvalType ?? (property.propertyType == 'Farmland' ? 'தோட்டம்' : 'Verified'),
                           ),
                           _buildSpecBox(
-                            icon: Icons.account_balance_outlined,
-                            title: 'வங்கி கடன்',
-                            value: property.isBankLoanAvailable ? 'உண்டு (Available)' : 'இல்லை (No Loan)',
-                          ),
-                          _buildSpecBox(
                             icon: Icons.price_change_outlined,
                             title: 'விலை பேசலாம்',
                             value: property.isPriceNegotiable ? 'பேசலாம் (Yes)' : 'Fixed Price',
@@ -466,12 +469,6 @@ class _PropertyDetailScreenState extends ConsumerState<PropertyDetailScreen> {
                               icon: Icons.bed_outlined,
                               title: 'Bedrooms',
                               value: '${property.bedrooms} BHK',
-                            ),
-                          if (property.hasLift)
-                            _buildSpecBox(
-                              icon: Icons.elevator_outlined,
-                              title: 'லிஃப்ட் வசதி',
-                              value: 'உண்டு (Yes)',
                             ),
                           if (property.waterSource != null)
                             _buildSpecBox(
@@ -490,12 +487,6 @@ class _PropertyDetailScreenState extends ConsumerState<PropertyDetailScreen> {
                               icon: Icons.currency_rupee_rounded,
                               title: 'மகசூல் வருமானம்',
                               value: 'உண்டு (Income)',
-                            ),
-                          if (property.advanceAmount != null && property.advanceAmount! > 0)
-                            _buildSpecBox(
-                              icon: Icons.wallet_outlined,
-                              title: 'அட்வான்ஸ்',
-                              value: '₹${property.advanceAmount!.toInt()}',
                             ),
                           if (property.commercialAreaType != null)
                             _buildSpecBox(
@@ -779,60 +770,64 @@ class _PropertyDetailScreenState extends ConsumerState<PropertyDetailScreen> {
                               ),
                             ],
                             const SizedBox(height: 12),
-                            // GPS HUD Bar
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                              decoration: BoxDecoration(
-                                color: AppColors.primaryLight.withValues(alpha: 0.5),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Row(
-                                children: [
-                                  const Icon(Icons.my_location_rounded, size: 14, color: AppColors.primary),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    '${(property.latitude ?? 13.0382).toStringAsFixed(5)}° N, ${(property.longitude ?? 80.1565).toStringAsFixed(5)}° E',
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                      fontFamily: 'monospace',
-                                      color: AppColors.primaryDark,
+                            // Resolve exact property coordinates (fallback to town center, never Chennai)
+                            Builder(
+                              builder: (context) {
+                                final fallbackCoords = LocationService.getCoordinatesForTown(property.location);
+                                final adLat = property.latitude ?? fallbackCoords?['lat'] ?? 8.9594;
+                                final adLng = property.longitude ?? fallbackCoords?['lng'] ?? 77.3160;
+                                return Column(
+                                  children: [
+                                    // GPS HUD Bar
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.primaryLight.withValues(alpha: 0.5),
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          const Icon(Icons.my_location_rounded, size: 14, color: AppColors.primary),
+                                          const SizedBox(width: 6),
+                                          Expanded(
+                                            child: Text(
+                                              '${adLat.toStringAsFixed(5)}° N, ${adLng.toStringAsFixed(5)}° E',
+                                              style: const TextStyle(
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w700,
+                                                fontFamily: 'monospace',
+                                                color: AppColors.primaryDark,
+                                              ),
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
                                     ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(height: 14),
-                            // Open Google Maps Live Button
-                            SizedBox(
-                              width: double.infinity,
-                              child: ElevatedButton.icon(
-                                onPressed: () async {
-                                  final lat = property.latitude ?? 13.0382;
-                                  final lng = property.longitude ?? 80.1565;
-                                  final url = LocationService.getGoogleMapsUrl(lat, lng, label: property.title);
-                                  final uri = Uri.parse(url);
-                                  if (await canLaunchUrl(uri)) {
-                                    await launchUrl(uri, mode: LaunchMode.externalApplication);
-                                  } else {
-                                    if (context.mounted) {
-                                      ScaffoldMessenger.of(context).showSnackBar(
-                                        const SnackBar(content: Text('Opening Google Maps...')),
-                                      );
-                                    }
-                                  }
-                                },
-                                icon: const Icon(Icons.map_rounded, size: 18),
-                                label: const Text('Open in Google Maps / Navigation'),
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: AppColors.primary,
-                                  foregroundColor: Colors.white,
-                                  padding: const EdgeInsets.symmetric(vertical: 12),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                ),
-                              ),
+                                    const SizedBox(height: 12),
+                                    // Map Preview above Navigation Button
+                                    _buildMapPreview(context, adLat, adLng, property.location),
+                                    const SizedBox(height: 12),
+                                    // Open Google Maps Live Navigation Button
+                                    SizedBox(
+                                      width: double.infinity,
+                                      child: ElevatedButton.icon(
+                                        onPressed: () => _openMapsNavigation(context, adLat, adLng, property.title),
+                                        icon: const Icon(Icons.directions_rounded, size: 18),
+                                        label: const Text('Open in Google Maps / Navigation'),
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: AppColors.primary,
+                                          foregroundColor: Colors.white,
+                                          padding: const EdgeInsets.symmetric(vertical: 12),
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.circular(10),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                );
+                              },
                             ),
                           ],
                         ),
@@ -908,7 +903,11 @@ class _PropertyDetailScreenState extends ConsumerState<PropertyDetailScreen> {
                       child: ElevatedButton.icon(
                         onPressed: () => _handleChatAction(context, property),
                         icon: const Icon(Icons.forum_outlined, size: 18),
-                        label: const Text('Chat with Seller'),
+                        label: const Text(
+                          'Chat with Seller',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: AppColors.primary,
                           foregroundColor: Colors.white,
@@ -963,10 +962,16 @@ class _PropertyDetailScreenState extends ConsumerState<PropertyDetailScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.center,
+        mainAxisSize: MainAxisSize.min,
         children: [
           Icon(icon, size: 18, color: AppColors.primary),
           const SizedBox(height: 4),
-          Text(title, style: AppTextStyles.labelSmall.copyWith(color: AppColors.textMuted)),
+          Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppTextStyles.labelSmall.copyWith(color: AppColors.textMuted),
+          ),
           const SizedBox(height: 2),
           Text(
             value,
@@ -988,12 +993,27 @@ class _PropertyDetailScreenState extends ConsumerState<PropertyDetailScreen> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(label, style: AppTextStyles.bodyMedium.copyWith(color: AppColors.textSecondary)),
-          Text(
-            value,
-            style: AppTextStyles.bodyMedium.copyWith(
-              color: isHighlight ? AppColors.primary : AppColors.textPrimary,
-              fontWeight: FontWeight.w600,
+          Flexible(
+            flex: 2,
+            child: Text(
+              label,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyles.bodyMedium.copyWith(color: AppColors.textSecondary),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            flex: 3,
+            child: Text(
+              value,
+              textAlign: TextAlign.end,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyles.bodyMedium.copyWith(
+                color: isHighlight ? AppColors.primary : AppColors.textPrimary,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
         ],
@@ -1337,7 +1357,6 @@ class _PropertyDetailScreenState extends ConsumerState<PropertyDetailScreen> {
             children: [
               if (property.bedrooms != null)
                 _buildFeatureTag(icon: Icons.bed_rounded, label: '${property.bedrooms} BHK Flat', isAvailable: true),
-              _buildFeatureTag(icon: Icons.elevator_rounded, label: property.hasLift ? 'லிஃப்ட் வசதி (Lift)' : 'No Lift', isAvailable: property.hasLift),
               _buildFeatureTag(icon: Icons.directions_car_rounded, label: 'Covered Parking', isAvailable: true),
               if (property.waterSource != null)
                 _buildFeatureTag(icon: Icons.water_drop_rounded, label: property.waterSource!, isAvailable: true),
@@ -2513,7 +2532,7 @@ class _PropertyDetailScreenState extends ConsumerState<PropertyDetailScreen> {
       orElse: () => convs.first,
     );
 
-    if (context.mounted) {
+      if (context.mounted) {
       Navigator.push(
         context,
         MaterialPageRoute(
@@ -2521,5 +2540,161 @@ class _PropertyDetailScreenState extends ConsumerState<PropertyDetailScreen> {
         ),
       );
     }
+  }
+
+  bool _isPropertyOwner(Property property) {
+    final user = ref.watch(userProfileProvider);
+    if (!user.isLoggedIn) return false;
+    final userEmail = user.email.trim().toLowerCase();
+    final agentEmail = property.agent.email.trim().toLowerCase();
+    if (userEmail.isNotEmpty && agentEmail.isNotEmpty) {
+      return userEmail == agentEmail;
+    }
+    final cleanUserPhone = user.phone.replaceAll(RegExp(r'[^0-9]'), '');
+    if (cleanUserPhone.length >= 10) {
+      final suffix = cleanUserPhone.substring(cleanUserPhone.length - 10);
+      final cleanContact = (property.contactPhone ?? '').replaceAll(RegExp(r'[^0-9]'), '');
+      final cleanAgentPhone = property.agent.phone.replaceAll(RegExp(r'[^0-9]'), '');
+      if (cleanContact.length >= 10 && cleanContact.endsWith(suffix)) return true;
+      if (cleanAgentPhone.length >= 10 && cleanAgentPhone.endsWith(suffix)) return true;
+    }
+    return false;
+  }
+
+  Future<void> _openMapsNavigation(BuildContext context, double lat, double lng, String label) async {
+    final url = LocationService.getGoogleMapsUrl(lat, lng, label: label);
+    final uri = Uri.parse(url);
+    if (await canLaunchUrl(uri)) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } else if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Opening Google Maps...')),
+      );
+    }
+  }
+
+  Widget _buildMapPreview(BuildContext context, double lat, double lng, String locationLabel) {
+    const int zoom = 15;
+    final n = math.pow(2, zoom).toDouble();
+    final tileX = (((lng + 180.0) / 360.0) * n).floor();
+    final latRad = lat * math.pi / 180.0;
+    final tileY = (((1.0 - (math.log(math.tan(latRad) + 1.0 / math.cos(latRad)) / math.pi)) / 2.0) * n).floor();
+    final tileUrl = 'https://tile.openstreetmap.org/$zoom/$tileX/$tileY.png';
+
+    return InkWell(
+      onTap: () => _openMapsNavigation(context, lat, lng, locationLabel),
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        height: 165,
+        width: double.infinity,
+        decoration: BoxDecoration(
+          color: const Color(0xFFE2E8F0),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.border),
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(11),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Image.network(
+                tileUrl,
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => Container(
+                  color: const Color(0xFFEFF6FF),
+                  child: const Center(
+                    child: Icon(Icons.map_outlined, size: 42, color: Color(0xFF94A3B8)),
+                  ),
+                ),
+              ),
+              Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(6),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        shape: BoxShape.circle,
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.25),
+                            blurRadius: 6,
+                          ),
+                        ],
+                      ),
+                      child: const Icon(Icons.location_on_rounded, color: Color(0xFFDC2626), size: 28),
+                    ),
+                    const SizedBox(height: 4),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.72),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        locationLabel.split(',').first.trim(),
+                        style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Positioned(
+                bottom: 8,
+                right: 8,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.92),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.near_me_rounded, size: 12, color: AppColors.primary),
+                      SizedBox(width: 4),
+                      Text('Tap to Navigate', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: AppColors.primaryDark)),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _confirmDeleteOwnerProperty(BuildContext context, Property property) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: const Text('விளம்பரத்தை நீக்கவா? (Delete Listing?)'),
+        content: Text('Are you sure you want to permanently delete "${property.title}"?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          ElevatedButton(
+            onPressed: () async {
+              Navigator.pop(ctx);
+              await ref.read(propertiesProvider.notifier).deleteProperty(property.id);
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('விளம்பரம் நீக்கப்பட்டது (Property deleted).'),
+                    behavior: SnackBarBehavior.floating,
+                    backgroundColor: AppColors.error,
+                  ),
+                );
+                Navigator.pop(context);
+              }
+            },
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.error, foregroundColor: Colors.white),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
   }
 }

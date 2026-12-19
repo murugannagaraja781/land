@@ -52,6 +52,13 @@ class _EditPropertyScreenState extends ConsumerState<EditPropertyScreen> {
           icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
           onPressed: () => Navigator.pop(context),
         ),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.delete_outline_rounded, color: AppColors.error),
+            tooltip: 'Delete Listing',
+            onPressed: _confirmDelete,
+          ),
+        ],
       ),
       body: SingleChildScrollView(
         physics: const BouncingScrollPhysics(),
@@ -137,6 +144,23 @@ class _EditPropertyScreenState extends ConsumerState<EditPropertyScreen> {
                   child: const Text('Save Changes'),
                 ),
               ),
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: OutlinedButton.icon(
+                  onPressed: _confirmDelete,
+                  icon: const Icon(Icons.delete_outline_rounded, color: AppColors.error),
+                  label: const Text(
+                    'Delete Listing / விளம்பரத்தை நீக்கு',
+                    style: TextStyle(color: AppColors.error, fontWeight: FontWeight.w700),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    side: const BorderSide(color: AppColors.error),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  ),
+                ),
+              ),
             ],
           ),
         ),
@@ -167,5 +191,37 @@ class _EditPropertyScreenState extends ConsumerState<EditPropertyScreen> {
         Navigator.pop(context);
       }
     }
+  }
+
+  void _confirmDelete() {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: const Text('விளம்பரத்தை நீக்கவா? (Delete Listing?)'),
+        content: Text('Are you sure you want to permanently delete "${widget.property.title}"?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          ElevatedButton(
+            onPressed: () async {
+              Navigator.pop(ctx);
+              await ref.read(propertiesProvider.notifier).deleteProperty(widget.property.id);
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('விளம்பரம் நீக்கப்பட்டது (Property deleted).'),
+                    behavior: SnackBarBehavior.floating,
+                    backgroundColor: AppColors.error,
+                  ),
+                );
+                Navigator.pop(context);
+              }
+            },
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.error, foregroundColor: Colors.white),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
   }
 }

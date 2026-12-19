@@ -159,6 +159,7 @@ class LocalStorageService {
     final index = convs.indexWhere((c) => c.id == conversationId);
     if (index != -1) {
       final old = convs[index];
+      if (old.messages.any((m) => m.id == message.id)) return;
       final updatedMsgs = List<ChatMessage>.from(old.messages)..add(message);
       convs[index] = old.copyWith(
         messages: updatedMsgs,

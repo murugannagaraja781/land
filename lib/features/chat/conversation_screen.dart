@@ -57,6 +57,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     try {
       final repo = ref.read(chatRepositoryProvider);
       await repo.syncRemoteMessages(widget.conversationId);
+      if (!mounted) return;
       ref.read(conversationsProvider.notifier).refresh();
     } catch (_) {}
   }
@@ -436,11 +437,13 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
                           Expanded(
                             child: TextField(
                               controller: _textController,
+                              minLines: 1,
+                              maxLines: 4,
                               textCapitalization: TextCapitalization.sentences,
-                              style: const TextStyle(fontSize: 15, color: _waTextPrimary),
+                              style: const TextStyle(fontSize: 14.5, color: _waTextPrimary),
                               decoration: const InputDecoration(
                                 hintText: 'செய்தி தட்டச்சு செய்யவும்... (Message)',
-                                hintStyle: TextStyle(color: Color(0xFF8696A0), fontSize: 14),
+                                hintStyle: TextStyle(color: Color(0xFF8696A0), fontSize: 13.5),
                                 border: InputBorder.none,
                                 isDense: true,
                                 contentPadding: EdgeInsets.symmetric(vertical: 10),
@@ -455,9 +458,10 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
 
                           // Attachment Paperclip Icon
                           IconButton(
-                            icon: const Icon(Icons.attach_file_rounded, color: Color(0xFF8696A0), size: 22),
+                            icon: const Icon(Icons.attach_file_rounded, color: Color(0xFF8696A0), size: 20),
                             padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                            visualDensity: VisualDensity.compact,
+                            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
                             onPressed: () {
                               ScaffoldMessenger.of(context).showSnackBar(
                                 const SnackBar(
@@ -470,9 +474,10 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
 
                           // Camera Icon
                           IconButton(
-                            icon: const Icon(Icons.camera_alt_rounded, color: Color(0xFF8696A0), size: 21),
+                            icon: const Icon(Icons.camera_alt_rounded, color: Color(0xFF8696A0), size: 20),
                             padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                            visualDensity: VisualDensity.compact,
+                            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
                             onPressed: () {},
                           ),
                         ],

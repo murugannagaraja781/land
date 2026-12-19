@@ -34,6 +34,7 @@ class _PostPropertyWizardState extends ConsumerState<PostPropertyWizard> {
   double? _latitude = 8.9594;
   double? _longitude = 77.3154;
   bool _isDetectingLocation = false;
+  bool _isLiveGpsDetected = false;
   String _selectedFacing = 'கிழக்கு (East)';
 
   // ===== Step 2: Category-Specific Fields =====
@@ -53,7 +54,6 @@ class _PostPropertyWizardState extends ConsumerState<PostPropertyWizard> {
   final TextEditingController _landAreaValueController = TextEditingController(text: '5');
   final Set<String> _selectedLandFeatures = {'போர்வெல் (Borewell)', 'EB மின் இணைப்பு', 'கம்பி / முள்வேலி'};
   String _selectedApproval = 'DTCP Approved'; // 'DTCP Approved', 'RERA Approved', 'Panchayat Approved', 'Unapproved'
-  bool _isBankLoanAvailable = true; // Finance: இருக்கு / இல்லை
 
   // 2. தோட்டம் (Farmland / Thottam) Fields
   String _farmSubType = 'தென்னந்தோப்பு';
@@ -70,14 +70,12 @@ class _PostPropertyWizardState extends ConsumerState<PostPropertyWizard> {
   int _selectedBhk = 2;
   final TextEditingController _aptBuiltSqFtController = TextEditingController(text: '1050');
   final TextEditingController _aptUdsController = TextEditingController(text: '1.2 Cent UDS');
-  bool _hasLift = true;
   String _selectedWaterSource = 'Bore + Govt Water (இரண்டும்)'; // 'Bore Water', 'Govt Water', 'Both'
   String _selectedAptApproval = 'CMDA / DTCP Approved';
 
   // 4. வாடகைக்கு (For Rent / Lease) Fields
   String _selectedRentalSubType = 'வீடு (House)'; // வீடு, கடை, Complex, காலி இடம், தோட்டம் குத்தகை, Business, அலுவலகம்
   bool _isLease = false; // false = Monthly Rent, true = Lease
-  final TextEditingController _advanceAmountController = TextEditingController(text: '50000');
   final TextEditingController _rentAmountController = TextEditingController(text: '8500');
 
   // 5. கடை / அலுவலகம் (Shop / Office) Fields
@@ -95,7 +93,8 @@ class _PostPropertyWizardState extends ConsumerState<PostPropertyWizard> {
   bool _isPriceNegotiable = true; // பேசலாம் (Negotiable) vs நிலையானது (Fixed)
   final TextEditingController _titleController = TextEditingController();
   final TextEditingController _descriptionController = TextEditingController();
-  String? _customImageBase64;
+  final List<String> _uploadedPhotos = [];
+  String? get _primaryPhoto => _uploadedPhotos.isNotEmpty ? _uploadedPhotos.first : null;
   bool _isPickingImage = false;
 
   final List<String> _districts = [
@@ -168,6 +167,21 @@ class _PostPropertyWizardState extends ConsumerState<PostPropertyWizard> {
       if (rawP.isNotEmpty && (_contactPhoneController.text.isEmpty || _contactPhoneController.text == '9894174944')) {
         _contactPhoneController.text = rawP;
       }
+
+      final userLoc = ref.read(userLocationProvider);
+      if (userLoc.isLiveGps && userLoc.latitude != null && userLoc.longitude != null) {
+        setState(() {
+          _latitude = userLoc.latitude;
+          _longitude = userLoc.longitude;
+          _isLiveGpsDetected = true;
+          if (userLoc.areaName.isNotEmpty) {
+            _areaLocalityController.text = userLoc.areaName;
+          }
+          _selectedDistrict = _mapCityToDistrict(userLoc.cityName);
+        });
+      } else {
+        _detectLocation(silent: true);
+      }
     });
     _autoGenerateTitle();
   }
@@ -203,7 +217,6 @@ class _PostPropertyWizardState extends ConsumerState<PostPropertyWizard> {
     _incomeDetailsController.dispose();
     _aptBuiltSqFtController.dispose();
     _aptUdsController.dispose();
-    _advanceAmountController.dispose();
     _rentAmountController.dispose();
     _priceController.dispose();
     _titleController.dispose();
@@ -487,18 +500,18 @@ class _PostPropertyWizardState extends ConsumerState<PostPropertyWizard> {
         Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            color: _latitude != null ? const Color(0xFFE8F5E9) : AppColors.primaryLight.withValues(alpha: 0.5),
+            color: _isLiveGpsDetected ? const Color(0xFFE8F5E9) : AppColors.primaryLight.withValues(alpha: 0.5),
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
-              color: _latitude != null ? const Color(0xFF4CAF50) : AppColors.primary.withValues(alpha: 0.3),
-              width: _latitude != null ? 1.5 : 1.0,
+              color: _isLiveGpsDetected ? const Color(0xFF4CAF50) : AppColors.primary.withValues(alpha: 0.3),
+              width: _isLiveGpsDetected ? 1.5 : 1.0,
             ),
           ),
           child: Row(
             children: [
               Icon(
-                _latitude != null ? Icons.check_circle_rounded : Icons.my_location_rounded,
-                color: _latitude != null ? const Color(0xFF2E7D32) : AppColors.primary,
+                _isLiveGpsDetected ? Icons.check_circle_rounded : Icons.my_location_rounded,
+                color: _isLiveGpsDetected ? const Color(0xFF2E7D32) : AppColors.primary,
                 size: 22,
               ),
               const SizedBox(width: 8),
@@ -507,16 +520,16 @@ class _PostPropertyWizardState extends ConsumerState<PostPropertyWizard> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      _latitude != null
+                      _isLiveGpsDetected
                           ? '✅ நேரலை GPS இணைக்கப்பட்டது'
                           : '📍 மொபைல் GPS இருப்பிடத்தைப் பெறுக',
                       style: TextStyle(
-                        color: _latitude != null ? const Color(0xFF1B5E20) : AppColors.primaryDark,
+                        color: _isLiveGpsDetected ? const Color(0xFF1B5E20) : AppColors.primaryDark,
                         fontSize: 13,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                    if (_latitude != null)
+                    if (_isLiveGpsDetected && _latitude != null)
                       Text(
                         '${_areaLocalityController.text.isNotEmpty ? "${_areaLocalityController.text} • " : ""}${_latitude!.toStringAsFixed(4)}° N, ${_longitude!.toStringAsFixed(4)}° E',
                         style: const TextStyle(
@@ -534,9 +547,9 @@ class _PostPropertyWizardState extends ConsumerState<PostPropertyWizard> {
                 ),
               ),
               TextButton.icon(
-                onPressed: _isDetectingLocation ? null : _detectLocation,
+                onPressed: _isDetectingLocation ? null : () => _detectLocation(),
                 style: TextButton.styleFrom(
-                  backgroundColor: _latitude != null ? const Color(0xFF2E7D32) : AppColors.primary,
+                  backgroundColor: _isLiveGpsDetected ? const Color(0xFF2E7D32) : AppColors.primary,
                   foregroundColor: Colors.white,
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                   minimumSize: Size.zero,
@@ -549,11 +562,11 @@ class _PostPropertyWizardState extends ConsumerState<PostPropertyWizard> {
                         child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                       )
                     : Icon(
-                        _latitude != null ? Icons.refresh_rounded : Icons.gps_fixed_rounded,
+                        _isLiveGpsDetected ? Icons.refresh_rounded : Icons.gps_fixed_rounded,
                         size: 14,
                       ),
                 label: Text(
-                  _latitude != null ? 'மீண்டும்' : 'GPS பெறுக',
+                  _isLiveGpsDetected ? 'மீண்டும்' : 'GPS பெறுக',
                   style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold),
                 ),
               ),
@@ -1452,18 +1465,6 @@ class _PostPropertyWizardState extends ConsumerState<PostPropertyWizard> {
 
         const SizedBox(height: 20),
 
-        _buildSectionTitle('லிஃப்ட் வசதி (Lift / Elevator)'),
-        const SizedBox(height: 8),
-        Row(
-          children: [
-            _buildYesNoToggle(label: 'லிஃப்ட் வசதி இருக்கு (Lift Yes)', isSelected: _hasLift, onTap: () => setState(() => _hasLift = true)),
-            const SizedBox(width: 10),
-            _buildYesNoToggle(label: 'லிஃப்ட் இல்லை (No Lift)', isSelected: !_hasLift, onTap: () => setState(() => _hasLift = false)),
-          ],
-        ),
-
-        const SizedBox(height: 20),
-
         _buildSectionTitle('குடிநீர் வசதி (Water Facility)'),
         const SizedBox(height: 8),
         Wrap(
@@ -1611,40 +1612,12 @@ class _PostPropertyWizardState extends ConsumerState<PostPropertyWizard> {
 
         const SizedBox(height: 20),
 
-        Row(
-          children: [
-            Expanded(
-              flex: 1,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _buildFieldLabel('அட்வான்ஸ் முன்பணம் (₹ Advance)'),
-                  const SizedBox(height: 6),
-                  TextFormField(
-                    controller: _advanceAmountController,
-                    keyboardType: TextInputType.number,
-                    decoration: _inputDecoration(hint: '50000', prefixIcon: Icons.account_balance_wallet_outlined),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              flex: 1,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _buildFieldLabel(_isLease ? 'லீஸ் தொகை (₹ Lease Amount)' : 'மாத வாடகை (₹ Monthly Rent)'),
-                  const SizedBox(height: 6),
-                  TextFormField(
-                    controller: _rentAmountController,
-                    keyboardType: TextInputType.number,
-                    decoration: _inputDecoration(hint: '8500', prefixIcon: Icons.currency_rupee_rounded),
-                  ),
-                ],
-              ),
-            ),
-          ],
+        _buildFieldLabel(_isLease ? 'லீஸ் தொகை (₹ Lease Amount)' : 'மாத வாடகை (₹ Monthly Rent)'),
+        const SizedBox(height: 6),
+        TextFormField(
+          controller: _rentAmountController,
+          keyboardType: TextInputType.number,
+          decoration: _inputDecoration(hint: '8500', prefixIcon: Icons.currency_rupee_rounded),
         ),
       ],
     );
@@ -1797,40 +1770,12 @@ class _PostPropertyWizardState extends ConsumerState<PostPropertyWizard> {
 
         const SizedBox(height: 20),
 
-        Row(
-          children: [
-            Expanded(
-              flex: 1,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _buildFieldLabel('அட்வான்ஸ் முன்பணம் (₹ Advance)'),
-                  const SizedBox(height: 6),
-                  TextFormField(
-                    controller: _advanceAmountController,
-                    keyboardType: TextInputType.number,
-                    decoration: _inputDecoration(hint: '50000', prefixIcon: Icons.account_balance_wallet_outlined),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              flex: 1,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _buildFieldLabel('மாத வாடகை (₹ Monthly Rent)'),
-                  const SizedBox(height: 6),
-                  TextFormField(
-                    controller: _rentAmountController,
-                    keyboardType: TextInputType.number,
-                    decoration: _inputDecoration(hint: '10000', prefixIcon: Icons.currency_rupee_rounded),
-                  ),
-                ],
-              ),
-            ),
-          ],
+        _buildFieldLabel('மாத வாடகை (₹ Monthly Rent)'),
+        const SizedBox(height: 6),
+        TextFormField(
+          controller: _rentAmountController,
+          keyboardType: TextInputType.number,
+          decoration: _inputDecoration(hint: '10000', prefixIcon: Icons.currency_rupee_rounded),
         ),
       ],
     );
@@ -1955,14 +1900,14 @@ class _PostPropertyWizardState extends ConsumerState<PostPropertyWizard> {
                 decoration: BoxDecoration(
                   borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
                   color: AppColors.primaryDark,
-                  image: _customImageBase64 != null
+                  image: _primaryPhoto != null
                       ? DecorationImage(
-                          image: MemoryImage(base64Decode(_customImageBase64!)),
+                          image: MemoryImage(base64Decode(_primaryPhoto!)),
                           fit: BoxFit.cover,
                         )
                       : null,
                 ),
-                child: _customImageBase64 == null
+                child: _primaryPhoto == null
                     ? Center(
                         child: Icon(
                           _selectedMainCategory == 'House'
@@ -2147,72 +2092,138 @@ class _PostPropertyWizardState extends ConsumerState<PostPropertyWizard> {
   }
 
   Widget _buildPhotoUploadSection() {
+    final count = _uploadedPhotos.length;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: count >= 3 ? AppColors.emerald : AppColors.border),
       ),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (_customImageBase64 != null) ...[
-            ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              child: Image.memory(
-                base64Decode(_customImageBase64!),
-                height: 160,
-                width: double.infinity,
-                fit: BoxFit.cover,
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Expanded(
+                child: Text(
+                  'சொத்தின் 3 புகைப்படங்கள் (3 Photos Mandatory)*',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: AppColors.primaryDark),
+                ),
               ),
-            ),
-            const SizedBox(height: 8),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                TextButton.icon(
-                  onPressed: _pickPhoto,
-                  icon: const Icon(Icons.change_circle_outlined, size: 16),
-                  label: const Text('புகைப்படம் மாற்றுக', style: TextStyle(fontSize: 12)),
-                ),
-                TextButton.icon(
-                  onPressed: () => setState(() => _customImageBase64 = null),
-                  icon: const Icon(Icons.delete_outline, size: 16, color: Colors.red),
-                  label: const Text('நீக்குக', style: TextStyle(fontSize: 12, color: Colors.red)),
-                ),
-              ],
-            ),
-          ] else ...[
-            InkWell(
-              onTap: _pickPhoto,
-              borderRadius: BorderRadius.circular(12),
-              child: Container(
-                padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
-                  color: AppColors.primaryLight.withValues(alpha: 0.3),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.primary.withValues(alpha: 0.4), style: BorderStyle.solid),
+                  color: count >= 3 ? const Color(0xFFDCFCE7) : const Color(0xFFFEF3C7),
+                  borderRadius: BorderRadius.circular(8),
                 ),
-                child: Column(
-                  children: [
-                    Container(
-                      width: 48,
-                      height: 48,
-                      decoration: const BoxDecoration(color: AppColors.primary, shape: BoxShape.circle),
-                      child: _isPickingImage
-                          ? const Center(child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2)))
-                          : const Icon(Icons.add_a_photo_rounded, color: Colors.white, size: 24),
-                    ),
-                    const SizedBox(height: 10),
-                    const Text('நிலத்தின் புகைப்படங்கள் சேர்க்க (Upload Photos)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppColors.primaryDark)),
-                    const SizedBox(height: 4),
-                    const Text('Camera அல்லது Gallery-லிருந்து தேர்வு செய்யலாம்', style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
-                  ],
+                child: Text(
+                  '$count / 3',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: count >= 3 ? const Color(0xFF16A34A) : const Color(0xFFD97706),
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: List.generate(3, (index) {
+              final hasPhoto = index < _uploadedPhotos.length;
+              return Expanded(
+                child: Padding(
+                  padding: EdgeInsets.only(right: index < 2 ? 8 : 0),
+                  child: InkWell(
+                    onTap: _isPickingImage ? null : () => _pickPhoto(replaceIndex: hasPhoto ? index : null),
+                    borderRadius: BorderRadius.circular(12),
+                    child: Container(
+                      height: 105,
+                      decoration: BoxDecoration(
+                        color: AppColors.primaryLight.withValues(alpha: 0.25),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: hasPhoto ? AppColors.emerald : AppColors.primary.withValues(alpha: 0.4),
+                        ),
+                      ),
+                      child: hasPhoto
+                          ? Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(11),
+                                  child: Image.memory(
+                                    base64Decode(_uploadedPhotos[index]),
+                                    fit: BoxFit.cover,
+                                  ),
+                                ),
+                                Positioned(
+                                  top: 4,
+                                  right: 4,
+                                  child: InkWell(
+                                    onTap: () => setState(() => _uploadedPhotos.removeAt(index)),
+                                    child: Container(
+                                      padding: const EdgeInsets.all(4),
+                                      decoration: const BoxDecoration(
+                                        color: Colors.black54,
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: const Icon(Icons.close_rounded, size: 14, color: Colors.white),
+                                    ),
+                                  ),
+                                ),
+                                Positioned(
+                                  bottom: 4,
+                                  left: 4,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: Colors.black54,
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                    child: Text(
+                                      'Photo ${index + 1}',
+                                      style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.bold),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            )
+                          : Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                _isPickingImage && index == _uploadedPhotos.length
+                                    ? const SizedBox(
+                                        width: 20,
+                                        height: 20,
+                                        child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.primary),
+                                      )
+                                    : const Icon(Icons.add_a_photo_rounded, color: AppColors.primary, size: 24),
+                                const SizedBox(height: 6),
+                                Text(
+                                  'Photo ${index + 1}',
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.primaryDark,
+                                  ),
+                                ),
+                              ],
+                            ),
+                    ),
+                  ),
+                ),
+              );
+            }),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'விளம்பரம் பதிவிட 3 புகைப்படங்கள் கட்டாயம் பதிவேற்ற வேண்டும்',
+            style: TextStyle(fontSize: 11, color: AppColors.textMuted),
+          ),
         ],
       ),
     );
@@ -2823,10 +2834,10 @@ class _PostPropertyWizardState extends ConsumerState<PostPropertyWizard> {
     if (_currentStep < _totalSteps - 1) {
       setState(() => _currentStep++);
     } else {
-      if (_customImageBase64 == null || _customImageBase64!.trim().isEmpty) {
+      if (_uploadedPhotos.length < 3) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('⚠️ தயவுசெய்து சொத்தின் புகைப்படத்தை பதிவேற்றவும் (Photo is mandatory)'),
+            content: Text('⚠️ தயவுசெய்து குறைந்தது 3 புகைப்படங்களை பதிவேற்றவும் (3 photos mandatory)'),
             backgroundColor: AppColors.error,
             behavior: SnackBarBehavior.floating,
           ),
@@ -2837,42 +2848,67 @@ class _PostPropertyWizardState extends ConsumerState<PostPropertyWizard> {
     }
   }
 
-  Future<void> _pickPhoto() async {
+  Future<void> _pickPhoto({int? replaceIndex}) async {
     setState(() => _isPickingImage = true);
     final result = await ImagePickerService.pickFromGallery(maxWidth: 1024, quality: 75);
-    if (result != null) {
+    if (result != null && mounted) {
       setState(() {
-        _customImageBase64 = result.base64Data;
+        if (replaceIndex != null && replaceIndex < _uploadedPhotos.length) {
+          _uploadedPhotos[replaceIndex] = result.base64Data;
+        } else if (_uploadedPhotos.length < 3) {
+          _uploadedPhotos.add(result.base64Data);
+        }
       });
     }
-    setState(() => _isPickingImage = false);
+    if (mounted) setState(() => _isPickingImage = false);
   }
 
-  Future<void> _detectLocation() async {
+  String _mapCityToDistrict(String city) {
+    final lower = city.toLowerCase();
+    if (lower.contains('tirunelveli') || lower.contains('திருநெல்வேலி')) return 'திருநெல்வேலி';
+    if (lower.contains('thoothukudi') || lower.contains('tuticorin') || lower.contains('தூத்துக்குடி')) return 'தூத்துக்குடி';
+    if (lower.contains('virudhunagar') || lower.contains('விருதுநகர்')) return 'விருதுநகர்';
+    if (lower.contains('madurai') || lower.contains('மதுரை')) return 'மதுரை';
+    if (lower.contains('chennai') || lower.contains('சென்னை')) return 'சென்னை';
+    if (lower.contains('coimbatore') || lower.contains('கோயம்புத்தூர்')) return 'கோயம்புத்தூர்';
+    if (lower.contains('tenkasi') || lower.contains('தென்காசி')) return 'தென்காசி';
+    return _districts.contains(city) ? city : 'தென்காசி';
+  }
+
+  Future<void> _detectLocation({bool silent = false}) async {
     setState(() => _isDetectingLocation = true);
-    final loc = await LocationService.getCurrentLiveLocation(context: context);
+    final loc = await LocationService.getCurrentLiveLocation(
+      context: silent ? null : context,
+    );
     if (!mounted) return;
     setState(() {
-      _latitude = loc.latitude;
-      _longitude = loc.longitude;
-      if (loc.estimatedArea.isNotEmpty) {
-        _areaLocalityController.text = loc.estimatedArea;
-      }
-      if (loc.estimatedCity.isNotEmpty) {
-        if (_districts.contains(loc.estimatedCity)) {
-          _selectedDistrict = loc.estimatedCity;
-        } else {
-          _selectedDistrict = 'Tenkasi';
+      _isDetectingLocation = false;
+      if (loc.isLiveGps) {
+        _latitude = loc.latitude;
+        _longitude = loc.longitude;
+        _isLiveGpsDetected = true;
+        if (loc.estimatedArea.isNotEmpty) {
+          _areaLocalityController.text = loc.estimatedArea;
+        }
+        if (loc.estimatedCity.isNotEmpty) {
+          _selectedDistrict = _mapCityToDistrict(loc.estimatedCity);
+        }
+        if (_landmarkController.text.isEmpty && loc.estimatedArea.isNotEmpty) {
+          _landmarkController.text = '${loc.estimatedArea} மெயின் ரோடு';
         }
       }
-      if (_landmarkController.text.isEmpty && loc.estimatedArea.isNotEmpty) {
-        _landmarkController.text = '${loc.estimatedArea} மெயின் ரோடு';
-      }
-      _isDetectingLocation = false;
     });
 
     if (loc.isLiveGps) {
-      ScaffoldMessenger.of(context).showSnackBar(
+      ref.read(userLocationProvider.notifier).setLiveLocation(loc);
+      final area = loc.estimatedArea.isNotEmpty ? loc.estimatedArea : loc.estimatedCity;
+      if (area.isNotEmpty) {
+        final fullLoc = '$area, ${loc.estimatedCity}';
+        ref.read(selectedLocationProvider.notifier).setLocation(fullLoc);
+        ref.read(localStorageServiceProvider).setCurrentLocation(fullLoc);
+      }
+      if (!silent) {
+        ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Row(
             children: [
@@ -2890,7 +2926,8 @@ class _PostPropertyWizardState extends ConsumerState<PostPropertyWizard> {
           behavior: SnackBarBehavior.floating,
         ),
       );
-    } else if (loc.error != null) {
+      }
+    } else if (!silent && loc.error != null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('⚠️ ${loc.error}'),
@@ -2901,17 +2938,20 @@ class _PostPropertyWizardState extends ConsumerState<PostPropertyWizard> {
     }
   }
 
-  void _submitProperty() async {
-    if (_customImageBase64 == null || _customImageBase64!.trim().isEmpty) {
+  Future<void> _submitProperty() async {
+    if (_isSubmitting) return;
+    if (_uploadedPhotos.length < 3) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('⚠️ தயவுசெய்து சொத்தின் புகைப்படத்தை பதிவேற்றவும் (Photo is mandatory)'),
+          content: Text('⚠️ தயவுசெய்து குறைந்தது 3 புகைப்படங்களை பதிவேற்றவும் (3 photos mandatory)'),
           backgroundColor: AppColors.error,
           behavior: SnackBarBehavior.floating,
         ),
       );
       return;
     }
+
+    setState(() => _isSubmitting = true);
 
     final now = DateTime.now();
     final propId = 'user_prop_${now.millisecondsSinceEpoch}';
@@ -2979,16 +3019,17 @@ class _PostPropertyWizardState extends ConsumerState<PostPropertyWizard> {
       approvalType: _selectedMainCategory == 'House'
           ? (_houseSubType.contains('அப்ரூவல்') ? 'Approved' : (_houseSubType.contains('Un-Approved') ? 'Unapproved' : 'Natham Patta'))
           : (_selectedMainCategory == 'Land' ? _selectedApproval : _selectedAptApproval),
-      isBankLoanAvailable: _selectedMainCategory == 'House' ? (_houseSubType.contains('Finance') || _isBankLoanAvailable) : false,
+      isBankLoanAvailable: false,
       isPriceNegotiable: _isPriceNegotiable,
       contactPhone: userAgentPhone,
       facing: _selectedFacing,
       landmark: _landmarkController.text,
       latitude: _latitude,
       longitude: _longitude,
-      customImageBase64: _customImageBase64,
+      customImageBase64: _uploadedPhotos.first,
+      imageUrls: _uploadedPhotos.map((b64) => 'data:image/jpeg;base64,$b64').toList(),
       waterSource: _selectedWaterSource,
-      hasLift: _hasLift,
+      hasLift: false,
       hasTrees: _selectedMainCategory == 'Farmland' ? _hasTrees : false,
       treesDetails: (_selectedMainCategory == 'Farmland' && _hasTrees) ? _treesDetailsController.text : null,
       hasIncome: _selectedMainCategory == 'Farmland' ? _hasIncome : false,
@@ -3004,7 +3045,7 @@ class _PostPropertyWizardState extends ConsumerState<PostPropertyWizard> {
                       : (_selectedMainCategory == 'Apartment'
                           ? _aptSubType
                           : _selectedRentalSubType)))),
-      advanceAmount: double.tryParse(_advanceAmountController.text),
+      advanceAmount: null,
       commercialAreaType: _selectedMainCategory == 'Shop' ? _selectedCommercialAreaType : null,
       hasTable: _selectedMainCategory == 'Shop' ? _shopHasTable : false,
       hasFan: _selectedMainCategory == 'Shop' ? _shopHasFan : false,
@@ -3031,16 +3072,22 @@ class _PostPropertyWizardState extends ConsumerState<PostPropertyWizard> {
       isUserPosted: true,
     );
 
-    await ref.read(propertiesProvider.notifier).addProperty(newProperty);
-    unawaited(ref.read(propertiesProvider.notifier).syncWithServer());
+    try {
+      await ref.read(propertiesProvider.notifier).addProperty(newProperty);
+      unawaited(ref.read(propertiesProvider.notifier).syncWithServer());
 
-    if (mounted) {
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(
-          builder: (_) => PostSuccessScreen(property: newProperty),
-        ),
-      );
+      if (mounted) {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (_) => PostSuccessScreen(property: newProperty),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isSubmitting = false);
+      }
     }
   }
 }

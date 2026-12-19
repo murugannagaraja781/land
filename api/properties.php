@@ -79,6 +79,8 @@ function getPropertiesData() {
                         'floor' => $r['floor'] ?? 'Ground Floor',
                         'maintenanceMonthly' => isset($r['maintenanceMonthly']) ? (float)$r['maintenanceMonthly'] : null,
                         'landmark' => $r['landmark'] ?? '',
+                        'latitude' => isset($r['latitude']) ? (float)$r['latitude'] : null,
+                        'longitude' => isset($r['longitude']) ? (float)$r['longitude'] : null,
                         'posterType' => $r['posterType'] ?? 'Direct Owner',
                         'landUnit' => $r['landUnit'] ?? null,
                         'landUnitValue' => isset($r['landUnitValue']) ? (float)$r['landUnitValue'] : null,
@@ -143,13 +145,20 @@ function savePropertyToDb($prop) {
     if (!$pdo) return false;
 
     try {
+        try {
+            $pdo->exec("ALTER TABLE `properties` ADD COLUMN `latitude` DOUBLE NULL");
+        } catch (Exception $ignored) {}
+        try {
+            $pdo->exec("ALTER TABLE `properties` ADD COLUMN `longitude` DOUBLE NULL");
+        } catch (Exception $ignored) {}
+
         $agent = $prop['agent'] ?? [];
         $sql = "INSERT INTO `properties` 
-            (`id`, `title`, `description`, `price`, `location`, `city`, `propertyType`, `areaSqFt`, `superBuiltUpSqFt`, `carpetAreaSqFt`, `bedrooms`, `bathrooms`, `furnishingStatus`, `facing`, `floor`, `maintenanceMonthly`, `landmark`, `posterType`, `landUnit`, `landUnitValue`, `landFeatures`, `approvalType`, `isBankLoanAvailable`, `isPriceNegotiable`, `waterSource`, `hasLift`, `hasTrees`, `treesDetails`, `hasIncome`, `incomeDetails`, `isLease`, `rentalSubType`, `advanceAmount`, `commercialAreaType`, `hasTable`, `hasFan`, `hasWaterSupply`, `hasShutter`, `powerPhase`, `contactPhone`, `sellerName`, `sellerPhone`, `imageKeys`, `imageUrls`, `amenities`, `agent_id`, `agent_name`, `agent_agencyName`, `agent_phone`, `agent_email`, `postedDate`, `status`, `isFavorite`, `isVerified`, `isFeatured`, `isUserPosted`, `isPremium`, `views`, `enquiries`)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            (`id`, `title`, `description`, `price`, `location`, `city`, `propertyType`, `areaSqFt`, `superBuiltUpSqFt`, `carpetAreaSqFt`, `bedrooms`, `bathrooms`, `furnishingStatus`, `facing`, `floor`, `maintenanceMonthly`, `landmark`, `latitude`, `longitude`, `posterType`, `landUnit`, `landUnitValue`, `landFeatures`, `approvalType`, `isBankLoanAvailable`, `isPriceNegotiable`, `waterSource`, `hasLift`, `hasTrees`, `treesDetails`, `hasIncome`, `incomeDetails`, `isLease`, `rentalSubType`, `advanceAmount`, `commercialAreaType`, `hasTable`, `hasFan`, `hasWaterSupply`, `hasShutter`, `powerPhase`, `contactPhone`, `sellerName`, `sellerPhone`, `imageKeys`, `imageUrls`, `amenities`, `agent_id`, `agent_name`, `agent_agencyName`, `agent_phone`, `agent_email`, `postedDate`, `status`, `isFavorite`, `isVerified`, `isFeatured`, `isUserPosted`, `isPremium`, `views`, `enquiries`)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON DUPLICATE KEY UPDATE 
                 `title`=VALUES(`title`), `description`=VALUES(`description`), `price`=VALUES(`price`),
-                `location`=VALUES(`location`), `status`=VALUES(`status`), `isVerified`=VALUES(`isVerified`),
+                `location`=VALUES(`location`), `latitude`=VALUES(`latitude`), `longitude`=VALUES(`longitude`), `status`=VALUES(`status`), `isVerified`=VALUES(`isVerified`),
                 `isFeatured`=VALUES(`isFeatured`), `isPremium`=VALUES(`isPremium`), `views`=VALUES(`views`), `enquiries`=VALUES(`enquiries`)";
         
         $stmt = $pdo->prepare($sql);
@@ -171,6 +180,8 @@ function savePropertyToDb($prop) {
             $prop['floor'] ?? 'Ground Floor',
             $prop['maintenanceMonthly'] ?? null,
             $prop['landmark'] ?? null,
+            isset($prop['latitude']) && is_numeric($prop['latitude']) ? (float)$prop['latitude'] : null,
+            isset($prop['longitude']) && is_numeric($prop['longitude']) ? (float)$prop['longitude'] : null,
             $prop['posterType'] ?? 'Direct Owner',
             $prop['landUnit'] ?? null,
             $prop['landUnitValue'] ?? null,
@@ -204,7 +215,7 @@ function savePropertyToDb($prop) {
             $agent['agencyName'] ?? 'நேரடி உரிமையாளர் (Direct Owner)',
             $agent['phone'] ?? $prop['sellerPhone'] ?? '',
             $agent['email'] ?? $prop['sellerEmail'] ?? 'user@tenkasidreams.com',
-            $prop['postedDate'] ?? date('Y-m-d H:i:s'),
+            !empty($prop['postedDate']) ? date('Y-m-d H:i:s', strtotime($prop['postedDate'])) : date('Y-m-d H:i:s'),
             $prop['status'] ?? 'active',
             !empty($prop['isFavorite']) ? 1 : 0,
             isset($prop['isVerified']) ? ($prop['isVerified'] ? 1 : 0) : 1,
@@ -371,6 +382,18 @@ switch ($method) {
                     $cnt = (int)($cntStmt->fetch(PDO::FETCH_ASSOC)['cnt'] ?? 0);
                 } catch (Exception $e) {}
             }
+            if ($cnt === 0) {
+                $jsonProps = readJsonStorage('properties.json');
+                foreach ($jsonProps as $jp) {
+                    if (strtolower($jp['status'] ?? '') === 'pending') {
+                        $cnt++;
+                        if (empty($latestId)) {
+                            $latestId = $jp['id'] ?? '';
+                            $latestTitle = $jp['title'] ?? '';
+                        }
+                    }
+                }
+            }
             sendResponse([
                 'success' => true,
                 'pending_count' => $cnt,
@@ -391,6 +414,24 @@ switch ($method) {
                 }
             }
             sendResponse(['success' => false, 'message' => 'விளம்பரம் கிடைக்கவில்லை (Property not found)'], 404);
+        }
+
+        // Auto-pause user-posted ads that have been active for 20+ days
+        $nowTs = time();
+        $autoPausedAny = false;
+        foreach ($properties as &$propItem) {
+            if (!empty($propItem['isUserPosted']) && strtolower($propItem['status'] ?? '') === 'active' && !empty($propItem['postedDate'])) {
+                $postedTs = strtotime($propItem['postedDate']);
+                if ($postedTs !== false && ($nowTs - $postedTs) >= (20 * 86400)) {
+                    $propItem['status'] = 'paused';
+                    savePropertyToDb($propItem);
+                    $autoPausedAny = true;
+                }
+            }
+        }
+        unset($propItem);
+        if ($autoPausedAny) {
+            savePropertiesData($properties);
         }
 
         // Search & Filter
@@ -640,7 +681,27 @@ switch ($method) {
             sendResponse(['success' => false, 'message' => 'விளம்பர தலைப்பு தேவை (Title is required)'], 400);
         }
 
-        $newId = 'prop_' . (time()) . '_' . rand(100, 999);
+        $requestedId = !empty($input['id']) ? preg_replace('/[^a-zA-Z0-9_\-]/', '', (string)$input['id']) : '';
+        $newId = !empty($requestedId) ? $requestedId : ('prop_' . (time()) . '_' . rand(100, 999));
+
+        // Idempotency guard: prevent duplicate submissions of the same ID or identical title+seller within 60s
+        $existingProps = getPropertiesData();
+        $nowTs = time();
+        foreach ($existingProps as $ep) {
+            $sameId = !empty($requestedId) && ($ep['id'] ?? '') === $requestedId;
+            $sameRecent = ($ep['title'] ?? '') === $rawTitle
+                && (float)($ep['price'] ?? 0) === (float)($input['price'] ?? 0)
+                && (($ep['sellerPhone'] ?? '') === $sellerPhone && ($ep['sellerEmail'] ?? '') === $sellerEmail)
+                && !empty($ep['postedDate']) && ($nowTs - strtotime($ep['postedDate'])) < 60;
+            if ($sameId || $sameRecent) {
+                sendResponse([
+                    'success' => true,
+                    'message' => 'விளம்பரம் ஏற்கனவே சமர்ப்பிக்கப்பட்டது (Duplicate prevented)',
+                    'property' => $ep,
+                    'data' => $ep,
+                ]);
+            }
+        }
 
         $status = $isUserSubmission ? 'pending' : trim($input['status'] ?? 'active');
         $isVerified = $isUserSubmission ? false : (isset($input['isVerified']) ? (bool)$input['isVerified'] : true);
@@ -674,6 +735,8 @@ switch ($method) {
             'floor' => trim($input['floor'] ?? 'Ground Floor'),
             'maintenanceMonthly' => isset($input['maintenanceMonthly']) ? (float)$input['maintenanceMonthly'] : null,
             'landmark' => trim($input['landmark'] ?? ''),
+            'latitude' => isset($input['latitude']) && is_numeric($input['latitude']) ? (float)$input['latitude'] : null,
+            'longitude' => isset($input['longitude']) && is_numeric($input['longitude']) ? (float)$input['longitude'] : null,
             'posterType' => $posterType,
             'landUnit' => trim($input['landUnit'] ?? 'Cent'),
             'landUnitValue' => isset($input['landUnitValue']) ? (float)$input['landUnitValue'] : null,

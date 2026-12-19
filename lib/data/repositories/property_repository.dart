@@ -75,7 +75,7 @@ class PropertyRepository {
   }
 
   List<Property> getPropertiesByCategory(String categoryId) {
-    final all = getAllProperties().where((p) => p.status == 'active').toList();
+    final all = getAllProperties().where((p) => p.isVisibleToEndUser).toList();
     if (categoryId.toLowerCase() == 'all') return all;
 
     return all.where((p) {
@@ -139,7 +139,7 @@ class PropertyRepository {
     bool? verifiedOnly,
     String? sortBy, // 'price_low_to_high', 'price_high_to_low', 'newest', 'popular'
   }) {
-    List<Property> results = getAllProperties();
+    List<Property> results = getAllProperties().where((p) => p.isVisibleToEndUser).toList();
 
     // Text search (Title, location, city, propertyType, description)
     if (query != null && query.trim().isNotEmpty) {
