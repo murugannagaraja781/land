@@ -69,6 +69,7 @@ class RealEstateApp extends ConsumerWidget {
     final currentLocale = ref.watch(localeProvider);
 
     return MaterialApp(
+      navigatorKey: userNavigatorKey,
       title: 'Tenkasi Dreams Land',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,

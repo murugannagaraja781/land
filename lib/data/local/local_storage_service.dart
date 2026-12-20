@@ -175,8 +175,10 @@ class LocalStorageService {
     final convs = getConversations();
     final existingIndex = convs.indexWhere((c) => c.property.id == property.id);
     if (existingIndex == -1) {
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final convId = 'conv_$nowMs';
       final newConv = ChatConversation(
-        id: 'conv_${DateTime.now().millisecondsSinceEpoch}',
+        id: convId,
         agent: property.agent,
         property: ChatPropertySummary(
           id: property.id,
@@ -186,20 +188,12 @@ class LocalStorageService {
           propertyType: property.propertyType,
           areaSqFt: property.areaSqFt,
           imageUrl: property.primaryImageUrl,
-          customImageBase64: property.customImageBase64,
+          customImageBase64: property.primaryImageUrl != null ? null : property.customImageBase64,
         ),
-        lastMessage: 'Enquired about ${property.title}',
+        lastMessage: '',
         lastMessageTime: DateTime.now(),
         unreadCount: 0,
-        messages: [
-          ChatMessage(
-            id: 'msg_${DateTime.now().millisecondsSinceEpoch}',
-            conversationId: 'conv_${DateTime.now().millisecondsSinceEpoch}',
-            text: 'Hello! I am interested in "${property.title}" listed for ${property.location}. Please share further details.',
-            isFromUser: true,
-            timestamp: DateTime.now(),
-          ),
-        ],
+        messages: const [],
       );
       convs.insert(0, newConv);
       await saveConversations(convs);

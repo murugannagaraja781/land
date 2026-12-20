@@ -597,6 +597,19 @@ switch ($method) {
             // Update in DB
             updatePropertyInDb($propId, ['status' => $newStatus, 'isVerified' => $isVerified]);
 
+            if ($newStatus === 'active') {
+                $allPropsForFcm = getPropertiesData();
+                foreach ($allPropsForFcm as $ap) {
+                    if (($ap['id'] ?? '') === $propId) {
+                        try {
+                            require_once __DIR__ . '/fcm_service.php';
+                            sendUserNewPropertyNotification($ap);
+                        } catch (Exception $e) {}
+                        break;
+                    }
+                }
+            }
+
             // Update in JSON
             $properties = readJsonStorage('properties.json');
             $sellerPhone = '';
@@ -850,6 +863,13 @@ switch ($method) {
                 sendAdminNewAdNotification($newProperty);
             } catch (Exception $e) {
                 error_log('FCM dispatch error: ' . $e->getMessage());
+            }
+        } elseif ($status === 'active') {
+            try {
+                require_once __DIR__ . '/fcm_service.php';
+                sendUserNewPropertyNotification($newProperty);
+            } catch (Exception $e) {
+                error_log('FCM user broadcast error: ' . $e->getMessage());
             }
         }
 

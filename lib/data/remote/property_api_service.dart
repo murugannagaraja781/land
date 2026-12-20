@@ -17,17 +17,27 @@ class PropertyApiService {
   /// Fetch all properties from the remote server
   Future<List<Property>> fetchProperties() async {
     try {
-      final uri = Uri.parse('$_baseUrl/properties?all=true');
+      final uri = Uri.parse('$_baseUrl/properties.php?all=true');
       final response = await http
           .get(uri, headers: _headers)
-          .timeout(const Duration(seconds: 5));
+          .timeout(const Duration(seconds: 12));
 
       if (response.statusCode == 200) {
         final dynamic decoded = jsonDecode(response.body);
         final List<dynamic> list = decoded is List
             ? decoded
             : (decoded['properties'] ?? decoded['data'] ?? []);
-        return list.map((item) => Property.fromMap(item as Map<String, dynamic>)).toList();
+        final parsed = <Property>[];
+        for (final item in list) {
+          if (item is Map<String, dynamic>) {
+            try {
+              parsed.add(Property.fromMap(item));
+            } catch (e) {
+              debugPrint('PropertyApiService skip invalid item: $e');
+            }
+          }
+        }
+        return parsed;
       } else {
         throw Exception('Server returned code ${response.statusCode}: ${response.body}');
       }

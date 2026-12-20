@@ -25,7 +25,8 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final conversations = ref.watch(conversationsProvider);
+    final user = ref.watch(userProfileProvider);
+    final conversations = user.isLoggedIn ? ref.watch(conversationsProvider) : const [];
 
     return Scaffold(
       backgroundColor: AppColors.background,

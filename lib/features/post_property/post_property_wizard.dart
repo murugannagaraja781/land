@@ -7,6 +7,7 @@ import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/image_picker_service.dart';
 import '../../core/utils/land_units.dart';
 import '../../core/utils/location_service.dart';
+import '../../core/utils/responsive_ui.dart';
 import '../../models/agent.dart';
 import '../../models/property.dart';
 import '../../state/app_state_providers.dart';
@@ -2598,11 +2599,11 @@ class _PostPropertyWizardState extends ConsumerState<PostPropertyWizard> {
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
           itemCount: subCats.length,
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: 2,
             crossAxisSpacing: 8,
             mainAxisSpacing: 8,
-            childAspectRatio: 2.25,
+            childAspectRatio: ResponsiveUI.subCategoryAspectRatio(context),
           ),
           itemBuilder: (context, index) {
             final item = subCats[index];

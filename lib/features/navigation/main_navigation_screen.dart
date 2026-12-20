@@ -5,8 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/config/api_config.dart';
+import '../../core/services/fcm_notification_service.dart';
 import '../../components/common/bottom_nav_bar.dart';
 import '../../models/notification_item.dart';
+import '../../models/user_profile.dart';
 import '../../state/app_state_providers.dart';
 import '../../core/theme/app_colors.dart';
 import '../account/account_screen.dart';
@@ -39,7 +41,30 @@ class _MainNavigationScreenState extends ConsumerState<MainNavigationScreen> {
       _heartbeatTimer = Timer.periodic(const Duration(seconds: 30), (_) {
         _sendHeartbeat();
       });
+      final user = ref.read(userProfileProvider);
+      if (user.isLoggedIn) {
+        _initUserFcm(user);
+      }
     });
+  }
+
+  void _initUserFcm(UserProfile user) {
+    if (!user.isLoggedIn) return;
+    FcmNotificationService().initializeUserApp(
+      userNavigatorKey,
+      userPhone: user.phone,
+      userEmail: user.email,
+      onChatMessageReceived: () {
+        if (mounted) {
+          ref.read(conversationsProvider.notifier).syncRemoteConversations();
+        }
+      },
+      onNewPropertyReceived: () {
+        if (mounted) {
+          ref.read(propertiesProvider.notifier).syncWithServer();
+        }
+      },
+    );
   }
 
   Future<void> _loadLastBroadcastId() async {
@@ -647,6 +672,12 @@ class _MainNavigationScreenState extends ConsumerState<MainNavigationScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<UserProfile>(userProfileProvider, (previous, next) {
+      if (next.isLoggedIn && (previous == null || !previous.isLoggedIn || previous.phone != next.phone || previous.email != next.email)) {
+        _initUserFcm(next);
+      }
+    });
+
     // Unread messages count for chat badge
     final conversations = ref.watch(conversationsProvider);
     final totalUnreadChats = conversations.fold<int>(0, (sum, c) => sum + c.unreadCount);

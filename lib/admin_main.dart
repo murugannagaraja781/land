@@ -88,6 +88,18 @@ class _TenkasiDreamsAdminAppState extends State<TenkasiDreamsAdminApp> {
           elevation: 2,
         ),
       ),
+      builder: (context, child) {
+        final mediaQuery = MediaQuery.of(context);
+        return MediaQuery(
+          data: mediaQuery.copyWith(
+            textScaler: mediaQuery.textScaler.clamp(
+              minScaleFactor: 0.85,
+              maxScaleFactor: 1.15,
+            ),
+          ),
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
       home: const AdminDashboardScreen(),
     );
   }

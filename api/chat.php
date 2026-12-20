@@ -82,11 +82,12 @@ switch ($method) {
     case 'GET':
         $action = $_GET['action'] ?? 'messages';
 
-        // 1. Get messages for a conversation or property+buyer
+        // 1. Get messages for a conversation or property+buyer (supports incremental last_id)
         if ($action === 'messages') {
             $convId = trim($_GET['conversation_id'] ?? '');
             $propId = trim($_GET['property_id'] ?? '');
             $buyerPhone = cleanPhone($_GET['buyer_phone'] ?? '');
+            $lastId = intval($_GET['last_id'] ?? 0);
 
             $messages = [];
 
@@ -135,10 +136,25 @@ switch ($method) {
                 }
             }
 
+            // Assign monotonic seq_id if missing and filter by last_id for incremental polling
+            $maxSeqId = $lastId;
+            $filteredMessages = [];
+            foreach ($messages as $idx => $m) {
+                $seq = isset($m['seq_id']) ? intval($m['seq_id']) : ($idx + 1);
+                $m['seq_id'] = $seq;
+                if ($seq > $maxSeqId) {
+                    $maxSeqId = $seq;
+                }
+                if ($lastId <= 0 || $seq > $lastId) {
+                    $filteredMessages[] = $m;
+                }
+            }
+
             sendResponse([
                 'success' => true,
                 'conversation_id' => $convId,
-                'messages' => $messages
+                'last_id' => $maxSeqId,
+                'messages' => $filteredMessages
             ]);
             break;
         }
@@ -180,22 +196,35 @@ switch ($method) {
                 } catch (Exception $e) {}
             }
 
-            if (empty($convList)) {
-                $data = getJsonChats($chatsFile);
-                $convList = array_values(array_filter($data['conversations'], function($c) use ($userPhone, $userEmail) {
-                    $bP = cleanPhone($c['buyer_phone'] ?? '');
-                    $sP = cleanPhone($c['seller_phone'] ?? '');
-                    $bRaw = strtolower(trim($c['buyer_phone'] ?? ''));
-                    $sRaw = strtolower(trim($c['seller_phone'] ?? ''));
-                    if (!empty($userPhone) && (strpos($bP, $userPhone) !== false || strpos($sP, $userPhone) !== false)) {
-                        return true;
-                    }
-                    if (!empty($userEmail) && ($bRaw === $userEmail || $sRaw === $userEmail)) {
-                        return true;
-                    }
-                    return false;
-                }));
+            $data = getJsonChats($chatsFile);
+            $jsonConvs = array_values(array_filter($data['conversations'], function($c) use ($userPhone, $userEmail) {
+                $bP = cleanPhone($c['buyer_phone'] ?? '');
+                $sP = cleanPhone($c['seller_phone'] ?? '');
+                $bRaw = strtolower(trim($c['buyer_phone'] ?? ''));
+                $sRaw = strtolower(trim($c['seller_phone'] ?? ''));
+                $bEmail = strtolower(trim($c['buyer_email'] ?? ''));
+                $sEmail = strtolower(trim($c['seller_email'] ?? ''));
+                if (!empty($userPhone) && (strpos($bP, $userPhone) !== false || strpos($sP, $userPhone) !== false)) {
+                    return true;
+                }
+                if (!empty($userEmail) && ($bRaw === $userEmail || $sRaw === $userEmail || $bEmail === $userEmail || $sEmail === $userEmail)) {
+                    return true;
+                }
+                return false;
+            }));
+
+            // Merge JSON conversations (which also have buyer_email/seller_email) with MySQL results
+            $mergedById = [];
+            foreach ($convList as $c) {
+                if (!empty($c['id'])) $mergedById[$c['id']] = $c;
             }
+            foreach ($jsonConvs as $jc) {
+                if (!empty($jc['id'])) $mergedById[$jc['id']] = $jc;
+            }
+            $convList = array_values($mergedById);
+            usort($convList, function($a, $b) {
+                return strcmp($b['last_message_time'] ?? '', $a['last_message_time'] ?? '');
+            });
 
             sendResponse([
                 'success' => true,
@@ -306,14 +335,29 @@ switch ($method) {
                 }
             }
 
+            if ($foundIdx !== -1) {
+                $existingConv = $chatData['conversations'][$foundIdx];
+                if (!empty($existingConv['buyer_phone'])) $buyerPhone = $existingConv['buyer_phone'];
+                if (!empty($existingConv['buyer_name'])) $buyerName = $existingConv['buyer_name'];
+                if (!empty($existingConv['seller_phone'])) $sellerPhone = $existingConv['seller_phone'];
+                if (!empty($existingConv['seller_name'])) $sellerName = $existingConv['seller_name'];
+                $buyerEmailStored = $existingConv['buyer_email'] ?? ($input['buyer_email'] ?? '');
+                $sellerEmailStored = $existingConv['seller_email'] ?? ($input['seller_email'] ?? '');
+            } else {
+                $buyerEmailStored = $input['buyer_email'] ?? '';
+                $sellerEmailStored = $input['seller_email'] ?? '';
+            }
+
             $convObj = [
                 'id' => $convId,
                 'property_id' => $propId,
                 'property_title' => $propTitle,
                 'buyer_name' => $buyerName,
                 'buyer_phone' => $buyerPhone,
+                'buyer_email' => $buyerEmailStored,
                 'seller_name' => $sellerName,
                 'seller_phone' => $sellerPhone,
+                'seller_email' => $sellerEmailStored,
                 'last_message' => $text,
                 'last_message_time' => $now,
                 'created_at' => ($foundIdx !== -1) ? $chatData['conversations'][$foundIdx]['created_at'] : $now
@@ -325,8 +369,16 @@ switch ($method) {
                 array_unshift($chatData['conversations'], $convObj);
             }
 
+            $maxSeq = count($chatData['messages']);
+            foreach ($chatData['messages'] as $existingM) {
+                $s = intval($existingM['seq_id'] ?? 0);
+                if ($s > $maxSeq) $maxSeq = $s;
+            }
+            $seqId = $maxSeq + 1;
+
             $msgObj = [
                 'id' => $msgId,
+                'seq_id' => $seqId,
                 'conversation_id' => $convId,
                 'property_id' => $propId,
                 'sender_phone' => $senderPhone,
@@ -338,6 +390,38 @@ switch ($method) {
             ];
             $chatData['messages'][] = $msgObj;
             saveJsonChats($chatsFile, $chatData);
+
+            // 3.5 Send FCM Push Notification strictly to the OTHER party (never to sender's own token)
+            try {
+                require_once __DIR__ . '/fcm_service.php';
+                $cleanSenderP = cleanPhone($senderPhone);
+                $cleanBuyerP = cleanPhone($buyerPhone);
+                $cleanSellerP = cleanPhone($sellerPhone);
+                $senderEmailInput = strtolower(trim((string)($input['sender_email'] ?? '')));
+
+                $isSenderSeller = ($senderRole === 'seller')
+                    || (!empty($cleanSenderP) && !empty($cleanSellerP) && $cleanSenderP === $cleanSellerP)
+                    || (!empty($senderEmailInput) && !empty($sellerEmailStored) && $senderEmailInput === strtolower(trim($sellerEmailStored)));
+
+                if ($isSenderSeller) {
+                    $receiverTarget = !empty($buyerPhone) ? $buyerPhone : $buyerEmailStored;
+                    $altTarget = $buyerEmailStored;
+                } else {
+                    $receiverTarget = !empty($sellerPhone) ? $sellerPhone : $sellerEmailStored;
+                    $altTarget = $sellerEmailStored;
+                }
+
+                $senderToken = getUserFcmToken($senderPhone) ?: getUserFcmToken($senderEmailInput);
+                $receiverToken = getUserFcmToken($receiverTarget);
+                if (empty($receiverToken) && !empty($altTarget) && $altTarget !== $receiverTarget) {
+                    $receiverToken = getUserFcmToken($altTarget);
+                    $receiverTarget = $altTarget;
+                }
+
+                if (!empty($receiverToken) && $receiverToken !== $senderToken) {
+                    sendChatFcmNotification($receiverTarget, $senderName, $text, $convId, $propId);
+                }
+            } catch (Exception $e) {}
 
             // 4. Log activity for Super Admin
             $actFile = DATA_DIR . '/activities.json';
@@ -365,6 +449,7 @@ switch ($method) {
             sendResponse([
                 'success' => true,
                 'message_id' => $msgId,
+                'seq_id' => $seqId,
                 'conversation_id' => $convId,
                 'message' => $msgObj
             ]);

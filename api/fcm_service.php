@@ -106,7 +106,7 @@ function getGoogleAccessToken() {
 /**
  * Send FCM HTTP v1 Notification
  */
-function sendFcmNotification($target, $title, $body, $data = [], $isTopic = true) {
+function sendFcmNotification($target, $title, $body, $data = [], $isTopic = true, $imageUrl = null) {
     $accessToken = getGoogleAccessToken();
     if (!$accessToken) {
         error_log('FCM Error: Could not obtain Google Access Token');
@@ -142,6 +142,11 @@ function sendFcmNotification($target, $title, $body, $data = [], $isTopic = true
         ],
         'data' => $stringData
     ];
+
+    if (!empty($imageUrl) && (strpos($imageUrl, 'https://') === 0 || strpos($imageUrl, 'http://') === 0)) {
+        $message['notification']['image'] = $imageUrl;
+        $message['android']['notification']['image'] = $imageUrl;
+    }
 
     if ($isTopic) {
         $message['topic'] = $target;
@@ -214,4 +219,108 @@ function sendAdminNewAdNotification($property) {
     }
 
     return $res;
+}
+
+/**
+ * Save or update a user's FCM device token mapped by phone/email
+ */
+function saveUserFcmToken($phone, $email, $token) {
+    $token = trim((string)$token);
+    if (empty($token)) return false;
+
+    $file = __DIR__ . '/data/user_fcm_tokens.json';
+    $map = file_exists($file) ? json_decode(file_get_contents($file), true) : [];
+    if (!is_array($map)) $map = [];
+
+    $cleanPhone = preg_replace('/[^0-9]/', '', (string)$phone);
+    if (strlen($cleanPhone) >= 10) {
+        $suffix = substr($cleanPhone, -10);
+        $map['phone_' . $suffix] = $token;
+    }
+    $cleanEmail = strtolower(trim((string)$email));
+    if (!empty($cleanEmail) && strpos($cleanEmail, '@') !== false) {
+        $map['email_' . $cleanEmail] = $token;
+    }
+
+    @file_put_contents($file, json_encode($map, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+    return true;
+}
+
+/**
+ * Look up a user's FCM token by phone or email
+ */
+function getUserFcmToken($identifier) {
+    $identifier = trim((string)$identifier);
+    if (empty($identifier)) return null;
+
+    $file = __DIR__ . '/data/user_fcm_tokens.json';
+    if (!file_exists($file)) return null;
+    $map = json_decode(file_get_contents($file), true);
+    if (!is_array($map)) return null;
+
+    if (strpos($identifier, '@') !== false) {
+        $key = 'email_' . strtolower($identifier);
+        return $map[$key] ?? null;
+    }
+
+    $cleanPhone = preg_replace('/[^0-9]/', '', $identifier);
+    if (strlen($cleanPhone) >= 10) {
+        $key = 'phone_' . substr($cleanPhone, -10);
+        return $map[$key] ?? null;
+    }
+    return null;
+}
+
+/**
+ * Notify all logged-in users (subscribed to topic 'all_users') when a new property goes live
+ */
+function sendUserNewPropertyNotification($property) {
+    $adTitle = $property['title'] ?? 'புதிய சொத்து விற்பனைக்கு';
+    $location = $property['location'] ?? 'Tenkasi';
+    $price = isset($property['price']) ? '₹' . number_format((float)$property['price']) : '';
+
+    $imageUrl = $property['imageUrl'] ?? null;
+    if (empty($imageUrl) && !empty($property['imageUrls']) && is_array($property['imageUrls'])) {
+        $imageUrl = $property['imageUrls'][0] ?? null;
+    }
+    if (!empty($imageUrl) && strpos($imageUrl, 'http') !== 0) {
+        $imageUrl = null;
+    }
+
+    $title = '🏡 புதிய சொத்து விற்பனைக்கு! (New Property)';
+    $body = "{$adTitle} • {$location}" . (!empty($price) ? " • {$price}" : '');
+
+    $data = [
+        'type' => 'user_new_property',
+        'property_id' => (string)($property['id'] ?? ''),
+        'property_title' => (string)$adTitle,
+        'location' => (string)$location,
+        'price' => (string)($property['price'] ?? 0),
+        'image_url' => (string)($imageUrl ?? ''),
+    ];
+
+    return sendFcmNotification('all_users', $title, $body, $data, true, $imageUrl);
+}
+
+/**
+ * Send direct FCM push notification to the chat message receiver
+ */
+function sendChatFcmNotification($receiverIdentifier, $senderName, $messageText, $conversationId, $propertyId) {
+    $token = getUserFcmToken($receiverIdentifier);
+    if (empty($token)) {
+        return false;
+    }
+
+    $title = "💬 {$senderName}";
+    $body = mb_substr(trim((string)$messageText), 0, 120);
+
+    $data = [
+        'type' => 'chat_message',
+        'conversation_id' => (string)$conversationId,
+        'property_id' => (string)$propertyId,
+        'sender_name' => (string)$senderName,
+        'message' => (string)$messageText,
+    ];
+
+    return sendFcmNotification($token, $title, $body, $data, false);
 }

@@ -11,6 +11,7 @@ import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/date_formatter.dart';
 import '../../core/utils/land_units.dart';
 import '../../core/utils/location_service.dart';
+import '../../core/utils/responsive_ui.dart';
 import '../../core/widgets/animated_favorite_btn.dart';
 import '../../core/widgets/property_visual.dart';
 import '../../models/property.dart';
@@ -34,21 +35,40 @@ class _PropertyDetailScreenState extends ConsumerState<PropertyDetailScreen> {
   final PageController _pageController = PageController();
   int _currentImageIndex = 0;
   bool _isDescriptionExpanded = false;
+  bool _isSyncingProperty = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final properties = ref.read(propertiesProvider);
-      final p = properties.cast<Property?>().firstWhere(
+      _ensurePropertyAndInit();
+    });
+  }
+
+  Future<void> _ensurePropertyAndInit() async {
+    var properties = ref.read(propertiesProvider);
+    var p = properties.cast<Property?>().firstWhere(
+          (item) => item?.id == widget.propertyId,
+          orElse: () => null,
+        );
+    if (p == null) {
+      if (mounted) setState(() => _isSyncingProperty = true);
+      try {
+        await ref.read(propertiesProvider.notifier).syncWithServer();
+      } catch (_) {}
+      if (mounted) {
+        setState(() => _isSyncingProperty = false);
+      }
+      properties = ref.read(propertiesProvider);
+      p = properties.cast<Property?>().firstWhere(
             (item) => item?.id == widget.propertyId,
             orElse: () => null,
           );
-      if (p != null) {
-        _logPropertyView(p);
-      }
-      _syncAdAccess();
-    });
+    }
+    if (p != null) {
+      _logPropertyView(p);
+    }
+    _syncAdAccess();
   }
 
   Future<void> _syncAdAccess() async {
@@ -144,7 +164,11 @@ class _PropertyDetailScreenState extends ConsumerState<PropertyDetailScreen> {
     if (property == null) {
       return Scaffold(
         appBar: AppBar(title: const Text('Property Details')),
-        body: const Center(child: Text('Property not found.')),
+        body: Center(
+          child: _isSyncingProperty
+              ? const CircularProgressIndicator()
+              : const Text('Property not found.'),
+        ),
       );
     }
 
@@ -430,10 +454,10 @@ class _PropertyDetailScreenState extends ConsumerState<PropertyDetailScreen> {
                       GridView.count(
                         shrinkWrap: true,
                         physics: const NeverScrollableScrollPhysics(),
-                        crossAxisCount: MediaQuery.of(context).size.width < 360 ? 2 : 3,
+                        crossAxisCount: ResponsiveUI.gridColumns(context, compact: 2, normal: 3, tablet: 4),
                         mainAxisSpacing: 10,
                         crossAxisSpacing: 10,
-                        childAspectRatio: 0.98,
+                        childAspectRatio: ResponsiveUI.specGridAspectRatio(context),
                         children: [
                           _buildSpecBox(
                             icon: Icons.straighten_rounded,
@@ -852,7 +876,6 @@ class _PropertyDetailScreenState extends ConsumerState<PropertyDetailScreen> {
             left: 0,
             right: 0,
             child: Container(
-              padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
               decoration: BoxDecoration(
                 color: AppColors.surface,
                 border: const Border(top: BorderSide(color: AppColors.border, width: 1)),
@@ -864,62 +887,68 @@ class _PropertyDetailScreenState extends ConsumerState<PropertyDetailScreen> {
                   ),
                 ],
               ),
-              child: Row(
-                children: [
-                  // Call button
-                  Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                      color: AppColors.primaryLight,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: AppColors.primary.withValues(alpha: 0.3), width: 1),
-                    ),
-                    child: IconButton(
-                      icon: const Icon(Icons.phone_rounded, color: AppColors.primary, size: 20),
-                      onPressed: () => _handleContactAction(context, property, 'Call'),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  // WhatsApp direct button
-                  Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFE8F5E9),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: const Color(0xFF25D366).withValues(alpha: 0.4), width: 1),
-                    ),
-                    child: IconButton(
-                      icon: const Icon(Icons.chat_outlined, color: Color(0xFF25D366), size: 20),
-                      onPressed: () => _handleContactAction(context, property, 'WhatsApp'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  // Chat CTA Button
-                  Expanded(
-                    child: SizedBox(
-                      height: 48,
-                      child: ElevatedButton.icon(
-                        onPressed: () => _handleChatAction(context, property),
-                        icon: const Icon(Icons.forum_outlined, size: 18),
-                        label: const Text(
-                          'Chat with Seller',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+              child: SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                  child: Row(
+                    children: [
+                      // Call button
+                      Container(
+                        width: 48,
+                        height: 48,
+                        decoration: BoxDecoration(
+                          color: AppColors.primaryLight,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: AppColors.primary.withValues(alpha: 0.3), width: 1),
                         ),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.primary,
-                          foregroundColor: Colors.white,
-                          elevation: 0,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
+                        child: IconButton(
+                          icon: const Icon(Icons.phone_rounded, color: AppColors.primary, size: 20),
+                          onPressed: () => _handleContactAction(context, property, 'Call'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      // WhatsApp direct button
+                      Container(
+                        width: 48,
+                        height: 48,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFE8F5E9),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFF25D366).withValues(alpha: 0.4), width: 1),
+                        ),
+                        child: IconButton(
+                          icon: const Icon(Icons.chat_outlined, color: Color(0xFF25D366), size: 20),
+                          onPressed: () => _handleContactAction(context, property, 'WhatsApp'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      // Chat CTA Button
+                      Expanded(
+                        child: SizedBox(
+                          height: 48,
+                          child: ElevatedButton.icon(
+                            onPressed: () => _handleChatAction(context, property),
+                            icon: const Icon(Icons.forum_outlined, size: 18),
+                            label: const Text(
+                              'Chat with Seller',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColors.primary,
+                              foregroundColor: Colors.white,
+                              elevation: 0,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
                           ),
                         ),
                       ),
-                    ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
           ),
@@ -1067,19 +1096,25 @@ class _PropertyDetailScreenState extends ConsumerState<PropertyDetailScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Row(
+                mainAxisSize: MainAxisSize.min,
                 children: const [
                   Icon(Icons.storefront_rounded, color: Color(0xFFB45309), size: 20),
                   SizedBox(width: 8),
-                  Text(
-                    'வணிக வசதிகள் (Shop & Office Specs)',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w800,
-                      fontSize: 14,
-                      color: Color(0xFF78350F),
+                  Flexible(
+                    child: Text(
+                      'வணிக வசதிகள் (Shop & Office Specs)',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 14,
+                        color: Color(0xFF78350F),
+                      ),
                     ),
                   ),
                 ],
@@ -1093,6 +1128,8 @@ class _PropertyDetailScreenState extends ConsumerState<PropertyDetailScreen> {
                   ),
                   child: Text(
                     property.commercialAreaType!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       color: Colors.white,
                       fontSize: 10.5,
@@ -1263,19 +1300,25 @@ class _PropertyDetailScreenState extends ConsumerState<PropertyDetailScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Row(
+                mainAxisSize: MainAxisSize.min,
                 children: const [
                   Icon(Icons.terrain_rounded, color: Color(0xFF0284C7), size: 20),
                   SizedBox(width: 8),
-                  Text(
-                    'நில அளவீடு விவரங்கள் (Land Matrix)',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w800,
-                      fontSize: 14,
-                      color: Color(0xFF0369A1),
+                  Flexible(
+                    child: Text(
+                      'நில அளவீடு விவரங்கள் (Land Matrix)',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 14,
+                        color: Color(0xFF0369A1),
+                      ),
                     ),
                   ),
                 ],
@@ -1289,6 +1332,8 @@ class _PropertyDetailScreenState extends ConsumerState<PropertyDetailScreen> {
                   ),
                   child: Text(
                     property.approvalType!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       color: Colors.white,
                       fontSize: 10.5,
@@ -1430,19 +1475,25 @@ class _PropertyDetailScreenState extends ConsumerState<PropertyDetailScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   const Icon(Icons.vpn_key_rounded, color: Color(0xFFEA580C), size: 20),
                   const SizedBox(width: 8),
-                  Text(
-                    property.isLease ? 'குத்தகை விவரங்கள் (Lease)' : 'வாடகை விவரங்கள் (Rental)',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w800,
-                      fontSize: 14,
-                      color: Color(0xFF9A3412),
+                  Flexible(
+                    child: Text(
+                      property.isLease ? 'குத்தகை விவரங்கள் (Lease)' : 'வாடகை விவரங்கள் (Rental)',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 14,
+                        color: Color(0xFF9A3412),
+                      ),
                     ),
                   ),
                 ],
@@ -1456,18 +1507,13 @@ class _PropertyDetailScreenState extends ConsumerState<PropertyDetailScreen> {
                   ),
                   child: Text(
                     property.rentalSubType!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w800),
                   ),
                 ),
             ],
           ),
-          if (property.advanceAmount != null && property.advanceAmount! > 0) ...[
-            const SizedBox(height: 10),
-            Text(
-              'முன்பணம் (Advance): ₹${property.advanceAmount!.toInt()}',
-              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: Color(0xFFC2410C)),
-            ),
-          ],
         ],
       ),
     );
@@ -2059,7 +2105,12 @@ class _PropertyDetailScreenState extends ConsumerState<PropertyDetailScreen> {
                     MaterialPageRoute(
                       builder: (_) => LoginScreen(
                         onLoginSuccess: () {
-                          _handleContactAction(context, property, method);
+                          if (!mounted) return;
+                          if (method == 'Chat') {
+                            _handleChatAgent(this.context, property);
+                          } else {
+                            _handleContactAction(this.context, property, method);
+                          }
                         },
                       ),
                     ),
@@ -2524,21 +2575,31 @@ class _PropertyDetailScreenState extends ConsumerState<PropertyDetailScreen> {
     _handleChatAgent(context, property);
   }
 
-  void _handleChatAgent(BuildContext context, Property property) async {
-    await ref.read(conversationsProvider.notifier).startConversation(property);
-    final convs = ref.read(conversationsProvider);
-    final conv = convs.firstWhere(
-      (c) => c.property.id == property.id,
-      orElse: () => convs.first,
-    );
+  Future<void> _handleChatAgent(BuildContext context, Property property) async {
+    try {
+      await ref.read(conversationsProvider.notifier).startConversation(property);
+      final convs = ref.read(conversationsProvider);
+      final conv = convs.where((c) => c.property.id == property.id).firstOrNull ??
+          (convs.isNotEmpty ? convs.first : null);
 
-      if (context.mounted) {
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => ConversationScreen(conversationId: conv.id),
-        ),
-      );
+      if (conv != null && mounted) {
+        Navigator.push(
+          this.context,
+          MaterialPageRoute(
+            builder: (_) => ConversationScreen(conversationId: conv.id),
+          ),
+        );
+      } else if (mounted) {
+        ScaffoldMessenger.of(this.context).showSnackBar(
+          const SnackBar(content: Text('உரையாடலைத் தொடங்க முடியவில்லை. மீண்டும் முயற்சிக்கவும்.')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(this.context).showSnackBar(
+          SnackBar(content: Text('Chat error: $e')),
+        );
+      }
     }
   }
 

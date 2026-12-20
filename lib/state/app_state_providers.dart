@@ -250,8 +250,8 @@ class PropertiesNotifier extends Notifier<List<Property>> {
     }
   }
 
-  Future<bool> syncWithServer() async {
-    final synced = await _repo.syncWithRemoteServer();
+  Future<bool> syncWithServer({bool force = true}) async {
+    final synced = await _repo.syncWithRemoteServer(force: force);
     if (synced) {
       await _autoPauseExpiredAds();
       state = _repo.getAllProperties();
@@ -640,13 +640,30 @@ class UserProfileNotifier extends Notifier<UserProfile> {
   }
 
   Future<void> updateProfile(UserProfile profile) async {
+    final prev = state;
+    final prevPhone = prev.phone.replaceAll(RegExp(r'[^0-9]'), '');
+    final nextPhone = profile.phone.replaceAll(RegExp(r'[^0-9]'), '');
+    final prevEmail = prev.email.trim().toLowerCase();
+    final nextEmail = profile.email.trim().toLowerCase();
+    final userChanged = (prevPhone.isNotEmpty && nextPhone != prevPhone) ||
+        (prevEmail.isNotEmpty && nextEmail != prevEmail) ||
+        (!prev.isLoggedIn && profile.isLoggedIn);
+
     state = profile;
     await _storage.saveUserProfile(profile);
+
+    if (userChanged) {
+      ref.read(chatRepositoryProvider).clearSyncCache();
+      await _storage.saveConversations([]);
+      ref.read(conversationsProvider.notifier).refresh();
+      await ref.read(conversationsProvider.notifier).syncRemoteConversations();
+    }
   }
 
   Future<void> logout() async {
     RealtimeService().stopListening();
     ref.read(userRequestsProvider.notifier).clear();
+    ref.read(chatRepositoryProvider).clearSyncCache();
     await _storage.clearUserSessionData();
     state = SeedData.initialProfile;
     ref.read(propertiesProvider.notifier).refresh();

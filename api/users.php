@@ -696,7 +696,16 @@ switch ($method) {
         }
 
         // 4. Mark Admin Message as Read
-        if ($postAction === 'mark_read') {
+        if ($postAction === 'register_fcm_token') {
+    require_once __DIR__ . '/fcm_service.php';
+    $phone = trim($input['user_phone'] ?? $input['phone'] ?? '');
+    $email = trim($input['user_email'] ?? $input['email'] ?? '');
+    $token = trim($input['fcm_token'] ?? $input['token'] ?? '');
+    $ok = saveUserFcmToken($phone, $email, $token);
+    sendResponse(['success' => $ok]);
+}
+
+if ($postAction === 'mark_read') {
             $msgId = trim($input['message_id'] ?? $input['msgId'] ?? '');
             if (!empty($msgId) && !str_starts_with($msgId, 'broad_')) {
                 if ($pdo) {

@@ -9,6 +9,7 @@ import '../../core/constants/app_constants.dart';
 import '../../core/l10n/locale_provider.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
+import '../../core/utils/responsive_ui.dart';
 import '../../models/property.dart';
 import '../../state/app_state_providers.dart';
 import '../auth/login_screen.dart';
@@ -238,9 +239,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   return SliverPadding(
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                     sliver: SliverGrid(
-                      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: 2,
-                        childAspectRatio: 0.63,
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: ResponsiveUI.gridColumns(context),
+                        childAspectRatio: ResponsiveUI.propertyCardAspectRatio(context),
                         crossAxisSpacing: 12,
                         mainAxisSpacing: 16,
                       ),
@@ -372,9 +373,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 return SliverPadding(
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                   sliver: SliverGrid(
-                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 2,
-                      childAspectRatio: 0.63,
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: ResponsiveUI.gridColumns(context),
+                      childAspectRatio: ResponsiveUI.propertyCardAspectRatio(context),
                       crossAxisSpacing: 12,
                       mainAxisSpacing: 16,
                     ),

@@ -2,10 +2,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../core/theme/app_colors.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/date_formatter.dart';
 import '../../core/widgets/property_visual.dart';
 import '../../models/chat_message.dart';
+import '../../models/property.dart';
 import '../../state/app_state_providers.dart';
 import '../property_detail/agent_profile_screen.dart';
 import '../property_detail/property_detail_screen.dart';
@@ -31,26 +33,42 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
   ];
 
   Timer? _pollingTimer;
-  bool _isAgentTyping = false;
-
-  // WhatsApp Color Palette
-  static const Color _waTeal = Color(0xFF008069);
-  static const Color _waTealDark = Color(0xFF075E54);
-  static const Color _waChatBackground = Color(0xFFECE5DD);
-  static const Color _waSentBubble = Color(0xFFE7FFDB);
-  static const Color _waReceivedBubble = Color(0xFFFFFFFF);
-  static const Color _waTextPrimary = Color(0xFF111B21);
-  static const Color _waTextMuted = Color(0xFF667781);
-  static const Color _waBlueTick = Color(0xFF53BDEB);
-  static const Color _waGreenBtn = Color(0xFF00A884);
+  StreamSubscription<void>? _realtimeSub;
+  bool _isSyncingConversation = false;
 
   @override
   void initState() {
     super.initState();
-    _syncMessages();
-    _pollingTimer = Timer.periodic(const Duration(seconds: 4), (_) {
+    _ensureConversationAndSync();
+    _realtimeSub = ref
+        .read(chatRepositoryProvider)
+        .watchRealtimeMessages(widget.conversationId)
+        .listen((_) {
+      if (mounted) {
+        ref.read(conversationsProvider.notifier).refresh();
+      }
+    }, onError: (_) {});
+    _pollingTimer = Timer.periodic(const Duration(seconds: 2), (_) {
       _syncMessages();
     });
+  }
+
+  Future<void> _ensureConversationAndSync() async {
+    final existsLocally = ref
+        .read(conversationsProvider)
+        .any((c) => c.id == widget.conversationId);
+    if (!existsLocally) {
+      if (mounted) {
+        setState(() => _isSyncingConversation = true);
+      }
+      try {
+        await ref.read(conversationsProvider.notifier).syncRemoteConversations();
+      } catch (_) {}
+      if (mounted) {
+        setState(() => _isSyncingConversation = false);
+      }
+    }
+    await _syncMessages();
   }
 
   Future<void> _syncMessages() async {
@@ -64,6 +82,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
 
   @override
   void dispose() {
+    _realtimeSub?.cancel();
     _pollingTimer?.cancel();
     _textController.dispose();
     _scrollController.dispose();
@@ -92,20 +111,46 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
 
     if (conv == null) {
       return Scaffold(
+        backgroundColor: AppColors.background,
         appBar: AppBar(
-          backgroundColor: _waTeal,
+          backgroundColor: AppColors.primary,
+          foregroundColor: Colors.white,
           title: const Text('Chat', style: TextStyle(color: Colors.white)),
         ),
-        body: const Center(child: Text('Conversation not found.')),
+        body: Center(
+          child: _isSyncingConversation
+              ? const CircularProgressIndicator(color: AppColors.primary)
+              : const Text('Conversation not found.'),
+        ),
       );
     }
+
+    // Resolve the property's first image from live properties list if missing in summary
+    final allProps = ref.watch(propertiesProvider);
+    final matchedProp = allProps.cast<Property?>().firstWhere(
+          (p) => p?.id == conv.property.id,
+          orElse: () => null,
+        );
+    final propImageUrl = (conv.property.imageUrl != null && conv.property.imageUrl!.isNotEmpty)
+        ? conv.property.imageUrl
+        : matchedProp?.primaryImageUrl;
+    final propImageBase64 =
+        (conv.property.customImageBase64 != null && conv.property.customImageBase64!.isNotEmpty)
+            ? conv.property.customImageBase64
+            : matchedProp?.customImageBase64;
+    final propPrice = conv.property.price > 0
+        ? conv.property.price
+        : (matchedProp?.price ?? 0);
+    final propLocation = conv.property.location.isNotEmpty
+        ? conv.property.location
+        : (matchedProp?.location ?? 'Tenkasi');
 
     _scrollToBottom();
 
     return Scaffold(
-      backgroundColor: _waChatBackground,
+      backgroundColor: AppColors.background,
       appBar: AppBar(
-        backgroundColor: _waTeal,
+        backgroundColor: AppColors.primary,
         elevation: 1,
         titleSpacing: 0,
         iconTheme: const IconThemeData(color: Colors.white),
@@ -118,30 +163,13 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
           },
           child: Row(
             children: [
-              Stack(
-                children: [
-                  CircleAvatar(
-                    radius: 20,
-                    backgroundColor: Colors.white24,
-                    child: Text(
-                      conv.agent.name.isNotEmpty ? conv.agent.name[0] : 'A',
-                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
-                    ),
-                  ),
-                  Positioned(
-                    bottom: 0,
-                    right: 0,
-                    child: Container(
-                      width: 11,
-                      height: 11,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF25D366),
-                        shape: BoxShape.circle,
-                        border: Border.all(color: _waTeal, width: 2),
-                      ),
-                    ),
-                  ),
-                ],
+              CircleAvatar(
+                radius: 19,
+                backgroundColor: Colors.white24,
+                child: Text(
+                  conv.agent.name.isNotEmpty ? conv.agent.name[0].toUpperCase() : 'U',
+                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
+                ),
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -152,23 +180,25 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
                       conv.agent.name,
                       style: const TextStyle(
                         color: Colors.white,
-                        fontSize: 16,
+                        fontSize: 15.5,
                         fontWeight: FontWeight.w700,
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    const SizedBox(height: 1),
-                    Text(
-                      _isAgentTyping ? 'typing...' : 'online • ${conv.agent.agencyName}',
-                      style: const TextStyle(
-                        color: Color(0xFFD1FADF),
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w500,
+                    if (conv.agent.agencyName.isNotEmpty) ...[
+                      const SizedBox(height: 1),
+                      Text(
+                        conv.agent.agencyName,
+                        style: const TextStyle(
+                          color: Colors.white70,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w500,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+                    ],
                   ],
                 ),
               ),
@@ -176,29 +206,19 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
           ),
         ),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.videocam_rounded, size: 24),
-            tooltip: 'Video Call',
-            onPressed: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('📹 வீடியோ அழைப்பு வசதி விரைவில்... (Video Call coming soon)'),
-                  behavior: SnackBarBehavior.floating,
-                ),
-              );
-            },
-          ),
-          IconButton(
-            icon: const Icon(Icons.phone_rounded, size: 21),
-            tooltip: 'Voice Call',
-            onPressed: () async {
-              final phone = conv.agent.phone.replaceAll(RegExp(r'[^0-9+]'), '');
-              final uri = Uri.parse('tel:$phone');
-              if (await canLaunchUrl(uri)) {
-                await launchUrl(uri);
-              }
-            },
-          ),
+          if (conv.agent.phone.trim().isNotEmpty)
+            IconButton(
+              icon: const Icon(Icons.phone_rounded, size: 21),
+              tooltip: 'Call',
+              onPressed: () async {
+                final phone = conv.agent.phone.replaceAll(RegExp(r'[^0-9+]'), '');
+                if (phone.isEmpty) return;
+                final uri = Uri.parse('tel:$phone');
+                if (await canLaunchUrl(uri)) {
+                  await launchUrl(uri);
+                }
+              },
+            ),
           PopupMenuButton<String>(
             icon: const Icon(Icons.more_vert_rounded, color: Colors.white),
             onSelected: (val) {
@@ -214,376 +234,266 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
                 );
               }
             },
-            itemBuilder: (_) => [
-              const PopupMenuItem(value: 'view_property', child: Text('சொத்தின் விவரம் (View Property)')),
-              const PopupMenuItem(value: 'view_profile', child: Text('சுயவிவரம் (View Profile)')),
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'view_property', child: Text('சொத்தின் விவரம் (View Property)')),
+              PopupMenuItem(value: 'view_profile', child: Text('சுயவிவரம் (View Profile)')),
             ],
           ),
         ],
       ),
-      body: Container(
-        decoration: const BoxDecoration(
-          color: _waChatBackground,
-        ),
-        child: Column(
-          children: [
-            // Pinned Property Summary Card (WhatsApp Style Header)
-            InkWell(
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => PropertyDetailScreen(propertyId: conv.property.id),
-                  ),
-                );
-              },
-              child: Container(
-                margin: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(12),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.05),
-                      blurRadius: 4,
-                      offset: const Offset(0, 1),
-                    ),
-                  ],
+      body: Column(
+        children: [
+          // Top Property Card with First Image
+          InkWell(
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => PropertyDetailScreen(propertyId: conv.property.id),
                 ),
-                child: Row(
-                  children: [
-                    PropertyVisual(
-                      propertyType: conv.property.propertyType,
-                      customImageBase64: conv.property.customImageBase64,
-                      imageUrl: conv.property.imageUrl,
-                      width: 50,
-                      height: 50,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            conv.property.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w700,
-                              color: _waTextPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            conv.property.location,
-                            style: const TextStyle(fontSize: 11, color: _waTextMuted),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          const SizedBox(height: 1),
-                          Text(
-                            CurrencyFormatter.formatIndianPrice(conv.property.price),
-                            style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w800,
-                              color: _waTealDark,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const Icon(Icons.arrow_forward_ios_rounded, size: 14, color: _waTextMuted),
-                  ],
-                ),
-              ),
-            ),
-
-            // Date Badge (WhatsApp Style: "TODAY")
-            Container(
-              margin: const EdgeInsets.symmetric(vertical: 6),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              );
+            },
+            child: Container(
+              margin: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+              padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.92),
-                borderRadius: BorderRadius.circular(8),
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppColors.border),
                 boxShadow: [
                   BoxShadow(
                     color: Colors.black.withValues(alpha: 0.04),
-                    blurRadius: 2,
-                    offset: const Offset(0, 1),
+                    blurRadius: 6,
+                    offset: const Offset(0, 2),
                   ),
                 ],
               ),
-              child: const Text(
-                'இன்று (TODAY)',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: Color(0xFF54656F),
-                ),
-              ),
-            ),
-
-            // Messages List (WhatsApp Left-Right Alignment)
-            Expanded(
-              child: ListView.builder(
-                controller: _scrollController,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                itemCount: conv.messages.length,
-                itemBuilder: (context, index) {
-                  final msg = conv.messages[index];
-                  return _buildWhatsAppBubble(msg);
-                },
-              ),
-            ),
-
-            // Typing Indicator Simulation
-            if (_isAgentTyping)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: _waReceivedBubble,
-                      borderRadius: BorderRadius.circular(16),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.04),
-                          blurRadius: 2,
-                          offset: const Offset(0, 1),
-                        ),
-                      ],
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          '${conv.agent.name.split(' ').first} தட்டச்சு செய்கிறார்...',
-                          style: const TextStyle(fontSize: 11.5, color: _waTextMuted),
-                        ),
-                        const SizedBox(width: 8),
-                        const SizedBox(
-                          width: 12,
-                          height: 12,
-                          child: CircularProgressIndicator(strokeWidth: 1.5, color: _waTeal),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-
-            // Quick Replies Chips
-            Container(
-              height: 34,
-              margin: const EdgeInsets.only(bottom: 6),
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                itemCount: _quickReplies.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 6),
-                itemBuilder: (context, index) {
-                  final reply = _quickReplies[index];
-                  return ActionChip(
-                    label: Text(
-                      reply,
-                      style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: _waTextPrimary),
-                    ),
-                    backgroundColor: Colors.white,
-                    side: BorderSide(color: Colors.grey.shade300, width: 0.8),
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    onPressed: () => _sendMessage(reply),
-                  );
-                },
-              ),
-            ),
-
-            // WhatsApp Bottom Input Bar
-            Padding(
-              padding: const EdgeInsets.fromLTRB(8, 2, 8, 14),
               child: Row(
                 children: [
-                  // WhatsApp Floating Input Capsule
+                  PropertyVisual(
+                    propertyType: conv.property.propertyType,
+                    customImageBase64: propImageBase64,
+                    imageUrl: propImageUrl,
+                    width: 64,
+                    height: 64,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  const SizedBox(width: 12),
                   Expanded(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(25),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.08),
-                            blurRadius: 3,
-                            offset: const Offset(0, 1),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          conv.property.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textPrimary,
                           ),
-                        ],
-                      ),
-                      child: Row(
-                        children: [
-                          // Emoji Icon
-                          IconButton(
-                            icon: const Icon(Icons.emoji_emotions_outlined, color: Color(0xFF8696A0), size: 23),
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                            onPressed: () {},
-                          ),
-                          const SizedBox(width: 4),
-
-                          // Text Input
-                          Expanded(
-                            child: TextField(
-                              controller: _textController,
-                              minLines: 1,
-                              maxLines: 4,
-                              textCapitalization: TextCapitalization.sentences,
-                              style: const TextStyle(fontSize: 14.5, color: _waTextPrimary),
-                              decoration: const InputDecoration(
-                                hintText: 'செய்தி தட்டச்சு செய்யவும்... (Message)',
-                                hintStyle: TextStyle(color: Color(0xFF8696A0), fontSize: 13.5),
-                                border: InputBorder.none,
-                                isDense: true,
-                                contentPadding: EdgeInsets.symmetric(vertical: 10),
-                              ),
-                              onSubmitted: (val) {
-                                if (val.trim().isNotEmpty) {
-                                  _sendMessage(val.trim());
-                                }
-                              },
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          propLocation,
+                          style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        if (propPrice > 0) ...[
+                          const SizedBox(height: 3),
+                          Text(
+                            CurrencyFormatter.formatIndianPrice(propPrice),
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.primary,
                             ),
                           ),
-
-                          // Attachment Paperclip Icon
-                          IconButton(
-                            icon: const Icon(Icons.attach_file_rounded, color: Color(0xFF8696A0), size: 20),
-                            padding: EdgeInsets.zero,
-                            visualDensity: VisualDensity.compact,
-                            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                            onPressed: () {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text('📎 ஆவணம் / புகைப்படம் அனுப்ப தயாராக உள்ளது'),
-                                  behavior: SnackBarBehavior.floating,
-                                ),
-                              );
-                            },
-                          ),
-
-                          // Camera Icon
-                          IconButton(
-                            icon: const Icon(Icons.camera_alt_rounded, color: Color(0xFF8696A0), size: 20),
-                            padding: EdgeInsets.zero,
-                            visualDensity: VisualDensity.compact,
-                            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                            onPressed: () {},
-                          ),
                         ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-
-                  // WhatsApp Green Circular Send Button
-                  Container(
-                    width: 46,
-                    height: 46,
-                    decoration: const BoxDecoration(
-                      color: _waGreenBtn,
-                      shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black26,
-                          blurRadius: 3,
-                          offset: Offset(0, 1),
-                        ),
                       ],
                     ),
-                    child: IconButton(
-                      icon: const Icon(Icons.send_rounded, color: Colors.white, size: 20),
-                      onPressed: () {
-                        final text = _textController.text.trim();
-                        if (text.isNotEmpty) {
-                          _sendMessage(text);
-                        }
-                      },
-                    ),
                   ),
+                  const Icon(Icons.arrow_forward_ios_rounded, size: 15, color: AppColors.textMuted),
                 ],
               ),
             ),
-          ],
-        ),
+          ),
+
+          // Messages List
+          Expanded(
+            child: ListView.builder(
+              controller: _scrollController,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              itemCount: conv.messages.length,
+              itemBuilder: (context, index) {
+                final msg = conv.messages[index];
+                return _buildMessageBubble(msg);
+              },
+            ),
+          ),
+
+          // Quick Replies Chips
+          Container(
+            height: 38,
+            margin: const EdgeInsets.only(bottom: 6),
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              itemCount: _quickReplies.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 6),
+              itemBuilder: (context, index) {
+                final reply = _quickReplies[index];
+                return ActionChip(
+                  label: Text(
+                    reply,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.primaryDark,
+                    ),
+                  ),
+                  backgroundColor: AppColors.primarySurface,
+                  side: BorderSide(color: AppColors.primary.withValues(alpha: 0.25)),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  onPressed: () => _sendMessage(reply),
+                );
+              },
+            ),
+          ),
+
+          // App-Theme Bottom Input Bar (Only working Send button)
+          Container(
+            decoration: const BoxDecoration(
+              color: AppColors.surface,
+              border: Border(top: BorderSide(color: AppColors.border)),
+            ),
+            child: SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        decoration: BoxDecoration(
+                          color: AppColors.surfaceAlt,
+                          borderRadius: BorderRadius.circular(24),
+                          border: Border.all(color: AppColors.border),
+                        ),
+                        child: TextField(
+                          controller: _textController,
+                          minLines: 1,
+                          maxLines: 4,
+                          textCapitalization: TextCapitalization.sentences,
+                          style: const TextStyle(fontSize: 14.5, color: AppColors.textPrimary),
+                          decoration: const InputDecoration(
+                            hintText: 'செய்தி தட்டச்சு செய்யவும்... (Message)',
+                            hintStyle: TextStyle(color: AppColors.textMuted, fontSize: 13.5),
+                            border: InputBorder.none,
+                            isDense: true,
+                            contentPadding: EdgeInsets.symmetric(vertical: 11),
+                          ),
+                          onSubmitted: (val) {
+                            if (val.trim().isNotEmpty) {
+                              _sendMessage(val.trim());
+                            }
+                          },
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      width: 46,
+                      height: 46,
+                      decoration: const BoxDecoration(
+                        color: AppColors.primary,
+                        shape: BoxShape.circle,
+                      ),
+                      child: IconButton(
+                        icon: const Icon(Icons.send_rounded, color: Colors.white, size: 20),
+                        tooltip: 'Send',
+                        onPressed: () {
+                          final text = _textController.text.trim();
+                          if (text.isNotEmpty) {
+                            _sendMessage(text);
+                          }
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
 
-  // Authentic WhatsApp Message Bubble (Right for User, Left for Agent)
-  Widget _buildWhatsAppBubble(ChatMessage msg) {
+  Widget _buildMessageBubble(ChatMessage msg) {
     final isMe = msg.isFromUser;
 
     return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.only(bottom: 8),
       child: Row(
         mainAxisAlignment: isMe ? MainAxisAlignment.end : MainAxisAlignment.start,
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           ConstrainedBox(
             constraints: BoxConstraints(
-              maxWidth: MediaQuery.of(context).size.width * 0.78,
+              maxWidth: MediaQuery.sizeOf(context).width * 0.78,
             ),
             child: Container(
-              padding: const EdgeInsets.fromLTRB(12, 8, 10, 6),
+              padding: const EdgeInsets.fromLTRB(14, 10, 12, 8),
               decoration: BoxDecoration(
-                color: isMe ? _waSentBubble : _waReceivedBubble,
+                color: isMe ? AppColors.primary : AppColors.surface,
+                border: isMe ? null : Border.all(color: AppColors.border),
                 borderRadius: BorderRadius.only(
-                  topLeft: const Radius.circular(12),
-                  topRight: const Radius.circular(12),
-                  bottomLeft: Radius.circular(isMe ? 12 : 2),
-                  bottomRight: Radius.circular(isMe ? 2 : 12),
+                  topLeft: const Radius.circular(16),
+                  topRight: const Radius.circular(16),
+                  bottomLeft: Radius.circular(isMe ? 16 : 4),
+                  bottomRight: Radius.circular(isMe ? 4 : 16),
                 ),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.05),
-                    blurRadius: 2,
+                    color: Colors.black.withValues(alpha: 0.04),
+                    blurRadius: 4,
                     offset: const Offset(0, 1),
                   ),
                 ],
               ),
-              child: Wrap(
-                alignment: WrapAlignment.end,
-                crossAxisAlignment: WrapCrossAlignment.end,
+              child: Column(
+                crossAxisAlignment: isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8, bottom: 2),
-                    child: Text(
-                      msg.text,
-                      style: const TextStyle(
-                        color: _waTextPrimary,
-                        fontSize: 14.5,
-                        height: 1.35,
-                      ),
+                  Text(
+                    msg.text,
+                    style: TextStyle(
+                      color: isMe ? Colors.white : AppColors.textPrimary,
+                      fontSize: 14.5,
+                      height: 1.38,
                     ),
                   ),
+                  const SizedBox(height: 4),
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
                         DateFormatter.formatChatTime(msg.timestamp),
-                        style: const TextStyle(
-                          color: _waTextMuted,
+                        style: TextStyle(
+                          color: isMe ? Colors.white70 : AppColors.textMuted,
                           fontSize: 10,
                           fontWeight: FontWeight.w500,
                         ),
                       ),
                       if (isMe) ...[
-                        const SizedBox(width: 3),
+                        const SizedBox(width: 4),
                         const Icon(
                           Icons.done_all_rounded,
-                          size: 15,
-                          color: _waBlueTick,
+                          size: 14,
+                          color: Colors.white70,
                         ),
                       ],
                     ],

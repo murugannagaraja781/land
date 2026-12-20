@@ -11,6 +11,7 @@ $files = @(
     @{ Local = "api\properties.php"; Remote = "/api/properties.php" },
     @{ Local = "api\activities.php"; Remote = "/api/activities.php" },
     @{ Local = "api\chat.php"; Remote = "/api/chat.php" },
+    @{ Local = "api\fcm_service.php"; Remote = "/api/fcm_service.php" },
     @{ Local = "api\users.php"; Remote = "/api/users.php" },
     @{ Local = "api\config.php"; Remote = "/api/config.php" },
     @{ Local = "api\ping.php"; Remote = "/api/ping.php" },

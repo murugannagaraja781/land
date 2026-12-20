@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
+import '../../core/utils/responsive_ui.dart';
 import '../../core/widgets/category_chip.dart';
 import '../../core/widgets/empty_state_view.dart';
 import '../../core/widgets/property_card.dart';
@@ -298,11 +299,11 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                     ? GridView.builder(
                         padding: const EdgeInsets.fromLTRB(20, 8, 20, 90),
                         physics: const BouncingScrollPhysics(),
-                        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 2,
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: ResponsiveUI.gridColumns(context),
                           crossAxisSpacing: 12,
                           mainAxisSpacing: 16,
-                          childAspectRatio: 0.63,
+                          childAspectRatio: ResponsiveUI.propertyCardAspectRatio(context),
                         ),
                         itemCount: results.length,
                         itemBuilder: (context, index) {
